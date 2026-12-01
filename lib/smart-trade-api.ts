@@ -95,6 +95,7 @@ type AssetWithModules = {
   serialNumber: string | null;
   quantity: number | null;
   modules: AssetModule[];
+  contractPricing: { monthly: number | null; agreementCount: number };
 };
 
 export type SmartTradeConfig = {
@@ -135,6 +136,24 @@ type SmartTradeRelationsApiResponse = {
   }>;
 };
 
+type ContractArticle = { id?: number | string; name?: string | null; description?: string | null };
+type ContractAgreement = {
+  id?: number | string;
+  contract?: number | string;
+  rate?: number | string | null;
+  discountPercentage?: number | string | null;
+  assetQuantity?: number | string | null;
+  isConcept?: boolean | number | string | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  article?: ContractArticle | { data?: ContractArticle | null } | null;
+};
+type AssetContract = {
+  status?: string;
+  startsAt?: string | null;
+  endsAt?: string | null;
+};
+
 type SmartTradeAssetsApiResponse = {
   data?: Array<{
     id?: number | string;
@@ -151,20 +170,7 @@ type SmartTradeAssetsApiResponse = {
     type?: unknown;
     description?: string | null;
     serialNumber?: string | null;
-    contractAgreements?: {
-      data?: Array<{
-        id?: number | string;
-        startsAt?: string | null;
-        endsAt?: string | null;
-        article?: {
-          data?: {
-            id?: number | string;
-            name?: string | null;
-            description?: string | null;
-          } | null;
-        } | null;
-      }>;
-    } | null;
+    contractAgreements?: ContractAgreement[] | { data?: ContractAgreement[] | null } | null;
   }>;
 };
 type SmartTradeAssetRow = NonNullable<SmartTradeAssetsApiResponse["data"]>[number];
@@ -780,9 +786,19 @@ async function readSmartTradeJson<T>(response: Response) {
 }
 
 async function fetchAssetRows(url: URL, headers: Record<string, string>, timeoutMs: number) {
-  const response = await fetchWithTimeout(url.toString(), headers, timeoutMs);
-  const json = await readSmartTradeJson<SmartTradeAssetsApiResponse>(response);
-  return Array.isArray(json.data) ? json.data : [];
+  const rows = new Map<string, SmartTradeAssetRow>();
+  for (let page = 1; page <= 100; page += 1) {
+    url.searchParams.set("page", String(page));
+    const response = await fetchWithTimeout(url.toString(), headers, timeoutMs);
+    const json = await readSmartTradeJson<SmartTradeAssetsApiResponse & {
+      meta?: { pagination?: { total_pages?: number } };
+    }>(response);
+    for (const row of json.data ?? []) {
+      if (row.id !== undefined && row.id !== null) rows.set(String(row.id), row);
+    }
+    if (page >= (json.meta?.pagination?.total_pages ?? 1)) return [...rows.values()];
+  }
+  throw new Error("Niet alle assetpagina's konden worden opgehaald.");
 }
 
 function readIncludedAssets(json: SmartTradeRelationAssetIncludeResponse) {
@@ -820,28 +836,71 @@ export async function searchRelations(term?: string) {
     .slice(0, RELATION_MAX_RESULTS);
 }
 
-function isModuleActive(endsAt: string | null | undefined) {
-  if (!endsAt) return true;
-  const endDate = new Date(endsAt);
-  if (Number.isNaN(endDate.getTime())) return true;
-  return endDate.getTime() >= Date.now();
+function getAssetAgreements(asset: SmartTradeAssetRow): ContractAgreement[] | null {
+  const value = asset.contractAgreements;
+  if (Array.isArray(value)) return value;
+  return value && Array.isArray(value.data) ? value.data : null;
+}
+
+function isWithinContractDates(value: { startsAt?: string | null; endsAt?: string | null }, now: number) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date(now));
+  for (const [field, date] of [["startsAt", value.startsAt], ["endsAt", value.endsAt]] as const) {
+    if (!date) continue;
+    if (!Number.isFinite(Date.parse(date))) return null;
+    // Contract dates are inclusive calendar days, not UTC midnight cutoffs.
+    const boundary = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : Date.parse(date);
+    const current = typeof boundary === "string" ? today : now;
+    if (field === "startsAt" ? current < boundary : current > boundary) return false;
+  }
+  return true;
+}
+
+function getContractMonthly(asset: SmartTradeAssetRow, contracts: Map<string, AssetContract | null>, now: number) {
+  const agreements = getAssetAgreements(asset);
+  if (!agreements) return { monthly: null, agreementCount: 0 };
+  let total = 0;
+  const seen = new Set<string>();
+  for (const agreement of agreements) {
+    if (booleanValue(agreement.isConcept)) continue;
+    const active = isWithinContractDates(agreement, now);
+    if (active === false) continue;
+    if (active === null || agreement.id === undefined || agreement.id === null) {
+      return { monthly: null, agreementCount: agreements.length };
+    }
+    const id = String(agreement.id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const contract = contracts.get(String(agreement.contract));
+    if (!contract?.status) return { monthly: null, agreementCount: agreements.length };
+    if (contract.status !== "active") continue;
+    const contractActive = isWithinContractDates(contract, now);
+    if (contractActive === false) continue;
+    if (contractActive === null) return { monthly: null, agreementCount: agreements.length };
+    const values = [agreement.rate, agreement.assetQuantity, agreement.discountPercentage];
+    if (values.some((value) => value === null || value === undefined || String(value).trim() === "" || !Number.isFinite(Number(value)))) {
+      return { monthly: null, agreementCount: agreements.length };
+    }
+    const [rate, quantity, discount] = values.map(Number);
+    if (quantity < 0 || discount < 0 || discount > 100) return { monthly: null, agreementCount: agreements.length };
+    // Smart Trade contract rates are monthly, including quarterly/yearly billing.
+    // Quantity belongs to the agreement: do not multiply by asset quantity again.
+    total += rate * quantity * (1 - discount / 100);
+  }
+  return { monthly: Math.round((total + Number.EPSILON) * 100) / 100, agreementCount: agreements.length };
 }
 
 function mapAssetModules(asset: SmartTradeAssetRow) {
-  const agreements = asset.contractAgreements?.data ?? [];
-
+  const agreements = getAssetAgreements(asset) ?? [];
   return agreements
     .filter((agreement) => agreement.id !== undefined && agreement.id !== null)
     .map((agreement) => {
-      const article = agreement.article?.data;
+      const article = agreement.article && "data" in agreement.article
+        ? agreement.article.data : agreement.article as ContractArticle | null | undefined;
       const moduleName = article?.name?.trim() || article?.description?.trim() || `Module ${agreement.id}`;
-
       return {
-        id: String(agreement.id),
-        name: moduleName,
-        startsAt: agreement.startsAt ?? null,
-        endsAt: agreement.endsAt ?? null,
-        active: isModuleActive(agreement.endsAt ?? null),
+        id: String(agreement.id), name: moduleName,
+        startsAt: agreement.startsAt ?? null, endsAt: agreement.endsAt ?? null,
+        active: !booleanValue(agreement.isConcept) && isWithinContractDates(agreement, Date.now()) === true,
       };
     });
 }
@@ -853,7 +912,7 @@ function isAssetDecommissioned(asset: SmartTradeAssetRow, now: number) {
   return Number.isFinite(decommissionedAt) && decommissionedAt <= now;
 }
 
-function mapAssetRow(asset: SmartTradeAssetRow, assetClasses: Map<string, string>, now: number): AssetWithModules | null {
+function mapAssetRow(asset: SmartTradeAssetRow, assetClasses: Map<string, string>, now: number, contracts: Map<string, AssetContract | null>): AssetWithModules | null {
   if (asset.id === undefined || asset.id === null) return null;
   if (isAssetDecommissioned(asset, now)) return null;
 
@@ -866,6 +925,7 @@ function mapAssetRow(asset: SmartTradeAssetRow, assetClasses: Map<string, string
     serialNumber: asset.serialNumber ?? null,
     quantity: getAssetQuantity(asset),
     modules: mapAssetModules(asset),
+    contractPricing: getContractMonthly(asset, contracts, now),
   };
 }
 
@@ -885,30 +945,41 @@ export async function getAssetsWithModulesForRelation(_relationId: string | numb
   const now = Date.now();
   assets = assets.filter((asset) => !isAssetDecommissioned(asset, now));
 
-  const shouldFallback = assets.some((asset) => !asset.contractAgreements);
-  if (shouldFallback) {
-    const fallbackAssets: AssetWithModules[] = [];
-
-    for (const asset of assets) {
-      if (asset.id === undefined || asset.id === null) continue;
-      const detailUrl = new URL(`${config.baseUrl.replace(/\/+$/, "")}/assets/${asset.id}`);
-      detailUrl.searchParams.set("include", "contractAgreements");
-      const detailResponse = await fetchWithTimeout(detailUrl.toString(), headers, config.timeoutMs);
-      if (!detailResponse.ok) continue;
-
-      const detailJson = await readSmartTradeJson<{ data?: SmartTradeAssetRow }>(detailResponse);
-      const detailAsset = detailJson.data;
-      if (!detailAsset) continue;
-
-      const mappedAsset = mapAssetRow(detailAsset, assetClasses, now);
-      if (mappedAsset) fallbackAssets.push(mappedAsset);
+  const completeAssets: SmartTradeAssetRow[] = [];
+  for (const asset of assets) {
+    if (getAssetAgreements(asset) !== null) {
+      completeAssets.push(asset);
+      continue;
     }
-
-    return fallbackAssets;
+    if (asset.id === undefined || asset.id === null) continue;
+    const detailUrl = new URL(`${config.baseUrl.replace(/\/+$/, "")}/assets/${encodeURIComponent(asset.id)}`);
+    detailUrl.searchParams.set("include", "contractAgreements");
+    const detailResponse = await fetchWithTimeout(detailUrl.toString(), headers, config.timeoutMs);
+    const detailJson = await readSmartTradeJson<{ data?: SmartTradeAssetRow }>(detailResponse);
+    if (!detailJson.data) throw new Error("Assetdetails ontbreken; de contractprijs kan niet volledig worden berekend.");
+    if (!isAssetDecommissioned(detailJson.data, now)) completeAssets.push(detailJson.data);
   }
 
-  return assets
-    .map((asset) => mapAssetRow(asset, assetClasses, now))
+  const contractIds = [...new Set(completeAssets.flatMap((asset) =>
+    (getAssetAgreements(asset) ?? []).filter((agreement) =>
+      !booleanValue(agreement.isConcept) && isWithinContractDates(agreement, now) === true,
+    ).map((agreement) => agreement.contract).filter((id) => id !== undefined && id !== null).map(String),
+  ))];
+  const contracts = new Map<string, AssetContract | null>();
+  for (let index = 0; index < contractIds.length; index += 5) {
+    await Promise.all(contractIds.slice(index, index + 5).map(async (id) => {
+      try {
+        const response = await fetchWithTimeout(`${config.baseUrl.replace(/\/+$/, "")}/contracts/${encodeURIComponent(id)}`, headers, config.timeoutMs);
+        const json = await readSmartTradeJson<{ data?: AssetContract }>(response);
+        contracts.set(id, json.data ?? null);
+      } catch {
+        // Missing contract data must never be treated as a confirmed zero price.
+        contracts.set(id, null);
+      }
+    }));
+  }
+  return completeAssets
+    .map((asset) => mapAssetRow(asset, assetClasses, now, contracts))
     .filter((asset): asset is AssetWithModules => asset !== null);
 }
 

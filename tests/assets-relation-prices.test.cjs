@@ -30,7 +30,7 @@ const beta = [asset('Smart Trade Premium licentie (Beta)'), asset('Smart Trade P
 const shared = [asset('CCV servicekosten', 3), asset('Smart Trade connect', 1, { assetClass: 'Smart Connect 1' })];
 const all = [...alpha, ...beta, ...shared];
 test('sums different packages, users, support, included modules, portals, connections and shared annual charges', () => {
-  assert.deepEqual(calculate(all, config), { packageMonthly: 379, customerPortalMonthly: 50, smartConnectMonthly: 35, monthly: 464, annual: 150 });
+  assert.deepEqual(calculate(all, config), { packageMonthly: 379, customerPortalMonthly: 50, smartConnectMonthly: 35, monthly: 464, annual: 150, source: 'catalog' });
 });
 test('a newer package in one administration does not hide another administration', () => {
   const rows = [...all, asset('Smart Trade Basic licentie (Beta)')];
@@ -41,7 +41,7 @@ test('case variants do not count an administration twice', () => {
 });
 test('single administration and empty relations keep consistent totals', () => {
   assert.equal(calculate(alpha, config).monthly, 200);
-  assert.deepEqual(calculate([], config), { packageMonthly: 0, customerPortalMonthly: 0, smartConnectMonthly: 0, monthly: 0, annual: 0 });
+  assert.deepEqual(calculate([], config), { packageMonthly: 0, customerPortalMonthly: 0, smartConnectMonthly: 0, monthly: 0, annual: 0, source: 'catalog' });
 });
 test('screen and saved PDF comparison use the relationship totals and add the expansion once', () => {
   const current = calculate(all, config);
@@ -61,7 +61,7 @@ test('PDF price breakdown and comparison render the same relation-wide figures',
   const render = new Function('euro', 'getAssetExpansionTotals', compile(functions) + '\nreturn {addExpansionPriceComparison, addExpansionCurrentBreakdown};')(
     pricing.euro, load('lib/asset-expansions.ts').getAssetExpansionTotals);
   const totals = calculate(all, config);
-  const comparison = { currentMonthly: totals.monthly, newMonthly: totals.monthly + 12,
+  const comparison = { source: 'contracts', currentMonthly: totals.monthly, newMonthly: totals.monthly + 12,
     currentAnnual: totals.annual, newAnnual: totals.annual + 50,
     currentPackageMonthly: totals.packageMonthly, currentCustomerPortalMonthly: totals.customerPortalMonthly,
     currentSmartConnectMonthly: totals.smartConnectMonthly };
@@ -73,5 +73,33 @@ test('PDF price breakdown and comparison render the same relation-wide figures',
   render.addExpansionPriceComparison(doc, comparison, [{ cadence: 'monthly', amount: 12 }, { cadence: 'annual', amount: 50 }], y + 10);
   for (const amount of [379, 50, 35, 464]) assert.ok(output.includes(`${pricing.euro.format(amount)} p/m`));
   for (const amount of [464, 476, 150, 200]) assert.ok(output.includes(pricing.euro.format(amount)));
+  assert.ok(output.includes('Volgens actieve contractafspraken van alle administraties.'));
   if (process.env.PRICE_COMPARISON_PDF) doc.save(process.env.PRICE_COMPARISON_PDF);
+  const estimateDoc = new jsPDF();
+  const estimateText = [];
+  const originalText = estimateDoc.text.bind(estimateDoc);
+  estimateDoc.text = (value, x, y, ...args) => {
+    estimateText.push(value);
+    if (typeof value === 'string' && x === 18) assert.ok(x + estimateDoc.getTextWidth(value) < 194);
+    return originalText(value, x, y, ...args);
+  };
+  render.addExpansionCurrentBreakdown(estimateDoc, { ...comparison, source: 'catalog' }, 25);
+  assert.ok(estimateText.includes('Schatting volgens standaardprijslijst; contractprijzen ontbreken of zijn onvolledig.'));
+  if (process.env.PRICE_COMPARISON_PDF) estimateDoc.save(process.env.PRICE_COMPARISON_PDF.replace('.pdf', '-estimate.pdf'));
+});
+test('confirmed contract prices override catalog prices across all administrations', () => {
+  const rows = all.map(a => ({ ...a, contractPricing: { monthly: 0, agreementCount: 0 } }));
+  rows[0].contractPricing = { monthly: 1000, agreementCount: 1 };
+  rows[alpha.length].contractPricing = { monthly: 111.05, agreementCount: 1 };
+  rows[alpha.length + beta.length].contractPricing = { monthly: 14.65, agreementCount: 1 };
+  rows.push(asset('Domeinnaam klant.nl', 1, { contractPricing: { monthly: 50, agreementCount: 1 } }));
+  assert.deepEqual(calculate(rows, config), { packageMonthly: 1111.05, customerPortalMonthly: 0, smartConnectMonthly: 0, monthly: 1111.05, annual: 175.8, source: 'contracts' });
+});
+test('incomplete contract prices explicitly fall back to an estimate; full discounts remain zero', () => {
+  const rows = all.map(a => ({ ...a, contractPricing: { monthly: 0, agreementCount: 1 } }));
+  assert.equal(calculate(rows, config).source, 'contracts');
+  assert.equal(calculate(rows, config).monthly, 0);
+  rows[0].contractPricing.monthly = null;
+  assert.equal(calculate(rows, config).source, 'catalog');
+  assert.equal(calculate(rows, config).monthly, 464);
 });

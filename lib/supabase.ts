@@ -49,6 +49,7 @@ export type AssetExpansionSummary = {
   currentPackageName?: string | null;
   targetPackageName?: string | null;
   priceComparison?: {
+    source?: "contracts" | "catalog";
     currentMonthly: number;
     newMonthly: number;
     currentAnnual: number;

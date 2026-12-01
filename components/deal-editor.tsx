@@ -658,6 +658,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       newMonthly: Number(comparison.newMonthly) || 0,
       currentAnnual: Number(comparison.currentAnnual) || 0,
       newAnnual: Number(comparison.newAnnual) || 0,
+      source: comparison.source,
       currentPackageMonthly: Number(comparison.currentPackageMonthly) || 0,
       currentCustomerPortalMonthly: Number(comparison.currentCustomerPortalMonthly) || 0,
       currentSmartConnectMonthly: Number(comparison.currentSmartConnectMonthly) || 0,
@@ -2475,6 +2476,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                       <>
                         {expansionPriceComparison ? (
                           <>
+                            {expansionPriceComparison.source ? <p className="subtext">{expansionPriceComparison.source === "contracts" ? "Huidige prijzen volgens actieve contractafspraken." : "Huidige prijzen zijn een schatting volgens de standaardprijslijst."}</p> : null}
                             <div><span>Pakket, gebruikers, support en modules</span><strong>{euro.format(expansionPriceComparison.currentPackageMonthly)}</strong></div>
                             <div><span>Klantportaal</span><strong>{euro.format(expansionPriceComparison.currentCustomerPortalMonthly)}</strong></div>
                             <div><span>Smart Connect</span><strong>{euro.format(expansionPriceComparison.currentSmartConnectMonthly)}</strong></div>

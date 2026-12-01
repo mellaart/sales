@@ -690,9 +690,16 @@ function addExpansionCurrentBreakdown(
     { label: "Smart Connect", amount: Number(comparison.currentSmartConnectMonthly) || 0 },
   ];
 
-  y = ensurePage(doc, y, 22 + rows.length * 8);
+  y = ensurePage(doc, y, 22 + rows.length * 8 + (comparison.source ? 8 : 0));
   y = addSectionTitle(doc, "Huidige prijsopbouw", y);
   doc.setFontSize(9);
+  if (comparison.source) {
+    doc.setFont("helvetica", "normal");
+    doc.text(comparison.source === "contracts"
+      ? "Volgens actieve contractafspraken van alle administraties."
+      : "Schatting volgens standaardprijslijst; contractprijzen ontbreken of zijn onvolledig.", 18, y);
+    y += 8;
+  }
 
   rows.forEach((row) => {
     doc.setFont("helvetica", "normal");

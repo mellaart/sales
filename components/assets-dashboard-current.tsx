@@ -77,6 +77,7 @@ type AssetRecord = {
   serialNumber: string | null;
   quantity?: number | null;
   modules: AssetModule[];
+  contractPricing?: { monthly: number | null; agreementCount: number };
 };
 
 type AssetClassTotal = {
@@ -557,6 +558,24 @@ function buildAssetDealNotes(relation: RelationOption, lines: AssetExpansionLine
 // Price every administration independently so one administration's newer package
 // cannot hide another one's assets. Selection only scopes the offered expansion.
 function getRelationCurrentPrices(assets: AssetRecord[], config: EditablePricingConfig) {
+  const pricedAssets = assets.filter((asset) => isSmartTradeAsset(asset) || isServiceCostAsset(asset));
+  const hasContractPrices = pricedAssets.length > 0
+    && pricedAssets.some((asset) => (asset.contractPricing?.agreementCount ?? 0) > 0)
+    && pricedAssets.every((asset) => typeof asset.contractPricing?.monthly === "number" && Number.isFinite(asset.contractPricing.monthly));
+  if (hasContractPrices) {
+    let packageMonthly = 0, customerPortalMonthly = 0, smartConnectMonthly = 0, annual = 0;
+    for (const asset of pricedAssets) {
+      const monthly = asset.contractPricing!.monthly!;
+      if (isServiceCostAsset(asset)) annual += monthly * 12;
+      else if (normalizeLabel(`${asset.name} ${asset.assetClass}`).includes("klantportaal")) customerPortalMonthly += monthly;
+      else if (!normalizeLabel(asset.name).includes("suite mkb") && getSmartConnectConnectionsFromAsset(asset)) smartConnectMonthly += monthly;
+      else packageMonthly += monthly;
+    }
+    const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+    return { packageMonthly: round(packageMonthly), customerPortalMonthly: round(customerPortalMonthly),
+      smartConnectMonthly: round(smartConnectMonthly), monthly: round(packageMonthly + customerPortalMonthly + smartConnectMonthly),
+      annual: round(annual), source: "contracts" as const };
+  }
   const groups = new Map<string, AssetRecord[]>();
   const hasMultipleAdministrations = getPackageAdministrationNames(assets).length > 1;
   for (const asset of assets) {
@@ -595,7 +614,7 @@ function getRelationCurrentPrices(assets: AssetRecord[], config: EditablePricing
   const annual = config.serviceCostOptions.reduce((sum, option) =>
     sum + (serviceCounts[option.key] ?? 0) * option.annualPrice, 0);
   return { packageMonthly, customerPortalMonthly, smartConnectMonthly,
-    monthly: packageMonthly + customerPortalMonthly + smartConnectMonthly, annual };
+    monthly: packageMonthly + customerPortalMonthly + smartConnectMonthly, annual, source: "catalog" as const };
 }
 
 export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?: boolean }) {
@@ -1201,6 +1220,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             currentPackageName: selectedPackageName,
             targetPackageName: activeResult.name,
             priceComparison: pinQuote ? undefined : {
+              source: relationCurrentPrices.source,
               currentMonthly: currentCompleteMonthly,
               newMonthly: newCompleteMonthly,
               currentAnnual: currentCompleteAnnual,
@@ -2081,7 +2101,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div>
               <div className="eyebrow">Offerte</div>
               <h2 className="headline">Complete prijsvergelijking</h2>
-              <p className="subtext">De huidige prijzen omvatten alle administraties van deze relatie. De gekozen uitbreidingen worden daar één keer bij opgeteld.</p>
+              <p className="subtext">{relationCurrentPrices.source === "contracts"
+                ? "Huidige prijzen uit de actieve contractregels van alle administraties, inclusief prijsafspraken en kortingen. De gekozen uitbreidingen worden één keer toegevoegd."
+                : "Schatting volgens de standaardprijslijst voor alle administraties: contractprijzen ontbreken of zijn onvolledig. De gekozen uitbreidingen worden één keer toegevoegd."}</p>
             </div>
             <div className="icon-badge"><FileText size={26} /></div>
           </div>

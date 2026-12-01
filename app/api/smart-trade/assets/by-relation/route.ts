@@ -39,13 +39,15 @@ function getPlannerModuleAssetName(value?: string | null) {
 
   const normalizedName = normalizeLabel(value);
   const modulePrefix = `Smart Trade ${packageName} module - `;
+  // Keep the administration (and optional numeric suffix) for administration filtering.
+  const suffix = value?.match(/\s*\([^()]+\)(?:\s*\(\d+\))?\s*$/)?.[0] ?? "";
 
   if (normalizedName.includes("digitaal ondertekenen")) {
-    return `${modulePrefix}Digitale ondertekening`;
+    return `${modulePrefix}Digitale ondertekening${suffix}`;
   }
 
   if (normalizedName.includes("suite mkb")) {
-    return `${modulePrefix}Suite MKB koppeling`;
+    return `${modulePrefix}Suite MKB koppeling${suffix}`;
   }
 
   return null;

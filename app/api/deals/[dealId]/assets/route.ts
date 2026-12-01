@@ -1,10 +1,11 @@
+import { getSwitchAssets, planPackageSwitch, readPackageSwitch, savePackageSwitch, finishPackageSwitch, verifySwitchTargets, type PackageSwitch } from "@/lib/deal-package-switch";
 import { getLicenseSync } from "@/lib/admin-tool-licenses";
 import { allDealAssetsCreated } from "@/lib/implementation-assets-progress";
 import { getDealRelationId } from "@/lib/deal-relation";
 import { NextResponse } from "next/server";
 import { normalizeAssetName, nextAvailableAssetName, buildDealAssetPlan, type DealAssetPlanItem } from "@/lib/deal-assets";
 import { requireLocalUser } from "@/lib/local-auth";
-import { query } from "@/lib/local-db";
+import { query, withTransaction } from "@/lib/local-db";
 import { executeLocalTableQuery } from "@/lib/local-table";
 import { readLocalRoleTabAccess } from "@/lib/role-tab-access-storage";
 import { getTabPermission } from "@/lib/role-tabs";
@@ -55,6 +56,7 @@ type ContextResult = {
   creations: AssetCreationRow[];
   plan: ReturnType<typeof buildDealAssetPlan>;
   prerequisiteErrors: string[];
+  packageSwitch: PackageSwitch | null;
 };
 
 function jsonResponse(body: unknown, status = 200) {
@@ -123,33 +125,7 @@ function isDuplicateAssetNameError(status: number, body: unknown) {
 }
 
 async function getRemoteAssetsForRelation(relationId: number): Promise<RemoteAsset[]> {
-  const config = getSmartTradePullConfig("live");
-  const url = new URL(`${config.baseUrl}/assets`);
-  url.searchParams.set("owner", String(relationId));
-  url.searchParams.set("onlyRoot", "0");
-  url.searchParams.set("per_page", "1000");
-
-  const response = await fetchWithSmartTradeTimeout(
-    url.toString(),
-    getSmartTradePullHeaders("live"),
-  );
-  const body = await responseBody(response);
-
-  if (!response.ok) {
-    throw new Error(`Bestaande assets ophalen mislukt: ${apiErrorMessage(response.status, body)}`);
-  }
-
-  const rows = body && typeof body === "object" && Array.isArray((body as Record<string, unknown>).data)
-    ? (body as Record<string, unknown>).data as unknown[]
-    : [];
-
-  return rows.flatMap((row) => {
-    if (!row || typeof row !== "object") return [];
-    const record = row as Record<string, unknown>;
-    const id = positiveInteger(record.id);
-    const name = typeof record.name === "string" ? record.name.trim() : "";
-    return id && name ? [{ id, name }] : [];
-  });
+  return (await getSwitchAssets(relationId)).map(asset => ({ id: Number(asset.id), name: asset.name }));
 }
 
 function toOverview(context: ContextResult) {
@@ -166,6 +142,13 @@ function toOverview(context: ContextResult) {
   });
 
   return {
+    packageSwitch: context.packageSwitch ? {
+      from: context.packageSwitch.plan.packageSwitch?.from,
+      to: context.packageSwitch.plan.packageSwitch?.to,
+      endDate: context.packageSwitch.endDate,
+      sourceCount: context.packageSwitch.sources.length,
+      completed: context.packageSwitch.completed === true,
+    } : null,
     ready: context.prerequisiteErrors.length === 0,
     prerequisiteErrors: context.prerequisiteErrors,
     warnings: context.plan.warnings,
@@ -233,7 +216,7 @@ async function loadContext(request: Request, dealId: string): Promise<
     const licenseSync = savedName ? null : await getLicenseSync(deal.id);
     implementation = {id:"",administration_name:savedName || deal.calculator_inputs?.assetsExpansion?.administrationName?.trim() || licenseSync?.administration?.trim() || null,planned_go_live_date:rows[0]?.payload.startDate??null};
   }
-  const plan = buildDealAssetPlan(deal, implementation?.administration_name);
+  let plan = buildDealAssetPlan(deal, implementation?.administration_name);
   const prerequisiteErrors: string[] = [];
 
   if (!deal.accepted_at) prerequisiteErrors.push("De klant moet de offerte eerst akkoord geven.");
@@ -247,6 +230,24 @@ async function loadContext(request: Request, dealId: string): Promise<
   if (!implementation?.planned_go_live_date) {
     prerequisiteErrors.push("Vul eerst de startdatum voor de assets in.");
   }
+  let packageSwitch = await readPackageSwitch(dealId);
+  if (packageSwitch) {
+    plan = packageSwitch.plan;
+    if (packageSwitch.relationId !== deal.smart_trade_relation_id
+      || packageSwitch.administrationName !== implementation?.administration_name?.trim()
+      || packageSwitch.startDate !== implementation?.planned_go_live_date) {
+      prerequisiteErrors.push("De startgegevens verschillen van de vastgelegde pakketwissel. Herstel de oorspronkelijke gegevens.");
+    }
+  } else if (plan.packageSwitch && implementation?.administration_name?.trim() && implementation.planned_go_live_date && deal.smart_trade_relation_id) {
+    try {
+      packageSwitch = planPackageSwitch(plan, await getSwitchAssets(deal.smart_trade_relation_id),
+        deal.smart_trade_relation_id, implementation.administration_name.trim(), implementation.planned_go_live_date,
+        await getAdministrationCustomFieldSystemName());
+      plan = packageSwitch.plan;
+    } catch (error) {
+      prerequisiteErrors.push(error instanceof Error ? error.message : "Pakketwissel voorbereiden mislukt.");
+    }
+  }
   if (plan.items.length === 0) prerequisiteErrors.push("Er zijn geen assets uit deze deal af te leiden.");
 
   return {
@@ -256,6 +257,7 @@ async function loadContext(request: Request, dealId: string): Promise<
       creations,
       plan,
       prerequisiteErrors,
+      packageSwitch,
     },
     userId: verified.user.id,
   };
@@ -308,7 +310,7 @@ export async function GET(
   }
 }
 
-export async function POST(
+async function createAssets(
   request: Request,
   context: { params: Promise<{ dealId: string }> },
 ) {
@@ -333,6 +335,10 @@ export async function POST(
       return jsonResponse({ error: "De gegevens voor het aanmaken van assets zijn niet compleet." }, 409);
     }
 
+    if (assetContext.packageSwitch) {
+      assetContext.packageSwitch = await savePackageSwitch(dealId, assetContext.packageSwitch);
+      assetContext.plan = assetContext.packageSwitch.plan;
+    }
     const remoteAssets = await getRemoteAssetsForRelation(relationId);
     const remoteAssetIds = new Set(remoteAssets.map((asset) => asset.id));
     const staleCreationIds = assetContext.creations
@@ -436,6 +442,13 @@ export async function POST(
           break;
         }
 
+        if (response.status >= 500) {
+          return jsonResponse({
+            error: `Smart Trade kon de aanmaak van ${createItem.name} niet betrouwbaar bevestigen. Deze blijft in verwerking om dubbele assets te voorkomen.`,
+            overview: await latestOverview(),
+          }, 502);
+        }
+
         if (isDuplicateAssetNameError(response.status, body) && attempt < 19) {
           createItem = {
             ...createItem,
@@ -480,10 +493,16 @@ export async function POST(
       createdItems.push({ item: createItem, smartTradeAssetId });
     }
 
+    if (assetContext.packageSwitch) {
+      const { rows } = await query<AssetCreationRow>("select * from public.deal_asset_creations where deal_id=$1", [dealId]);
+      await verifySwitchTargets(assetContext.packageSwitch, rows, systemName);
+      await finishPackageSwitch(dealId, assetContext.packageSwitch, systemName);
+    }
+
     const refreshed = await loadContext(request, dealId);
     if ("error" in refreshed) return jsonResponse({ error: refreshed.error }, refreshed.status);
 
-    if (allDealAssetsCreated(refreshed.context.deal, refreshed.context.creations)) {
+    if (allDealAssetsCreated(refreshed.context.deal, refreshed.context.creations, refreshed.context.packageSwitch)) {
       await query(
         `update public.implementations
          set progress = coalesce(progress, '{}'::jsonb) || '{"assets":true}'::jsonb, updated_at = now()
@@ -493,7 +512,9 @@ export async function POST(
     }
 
     return jsonResponse({
-      message: createdItems.length
+      message: refreshed.context.packageSwitch?.completed
+        ? `Pakketwissel verwerkt: nieuwe assets vanaf ${commissionedAt}; ${refreshed.context.packageSwitch.sources.length} bestaande assets beëindigd per ${refreshed.context.packageSwitch.endDate}.`
+        : createdItems.length
         ? `${createdItems.length} asset${createdItems.length === 1 ? "" : "s"} aangemaakt in Smart Trade.`
         : "Alle assets waren al aangemaakt.",
       created: createdItems.map(({ item, smartTradeAssetId }) => ({
@@ -509,13 +530,13 @@ export async function POST(
   }
 }
 
-export async function PUT(request:Request, context:{params:Promise<{dealId:string}>}) {
+async function saveAssetSettings(request:Request, context:{params:Promise<{dealId:string}>}) {
   try {
     const {dealId}=await context.params;
     const result=await loadContext(request,dealId);
     if ("error" in result) return jsonResponse({error:result.error},result.status);
     if (result.context.implementation?.id) return jsonResponse({error:"Wijzig deze gegevens in het implementatiedossier."},409);
-    if (result.context.creations.length) return jsonResponse({error:"De assetverwerking is al gestart. De startgegevens kunnen niet meer worden gewijzigd."},409);
+    if (result.context.creations.length || await readPackageSwitch(dealId)) return jsonResponse({error:"De assetverwerking is al gestart. De startgegevens kunnen niet meer worden gewijzigd."},409);
     const body=await request.json();
     const name=typeof body.administrationName==="string"?body.administrationName.trim():"";
     const date=typeof body.startDate==="string"?body.startDate:"";
@@ -523,4 +544,24 @@ export async function PUT(request:Request, context:{params:Promise<{dealId:strin
     await query("insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do update set payload=excluded.payload,updated_at=now()",[`deal-fulfillment:${dealId}`,JSON.stringify({administrationName:name,startDate:date})]);
     return jsonResponse({ok:true});
   } catch {return jsonResponse({error:"Startgegevens opslaan mislukt."},500);}
+}
+
+// Serialize processing and start-date edits. A connection loss releases the lock;
+// durable pending creation rows still prevent duplicate external POSTs.
+export async function POST(request: Request, context: { params: Promise<{ dealId: string }> }) {
+  const { dealId } = await context.params;
+  return withTransaction(async client => {
+    const { rows } = await client.query("select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as locked", [`deal-assets:${dealId}`]);
+    if (!rows[0].locked) return jsonResponse({ error: "De assets van deze deal worden al verwerkt. Vernieuw zodra de verwerking klaar is." }, 409);
+    return createAssets(request, context);
+  });
+}
+
+export async function PUT(request: Request, context: { params: Promise<{ dealId: string }> }) {
+  const { dealId } = await context.params;
+  return withTransaction(async client => {
+    const { rows } = await client.query("select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as locked", [`deal-assets:${dealId}`]);
+    if (!rows[0].locked) return jsonResponse({ error: "De assetverwerking is bezig; startgegevens kunnen nu niet worden gewijzigd." }, 409);
+    return saveAssetSettings(request, context);
+  });
 }

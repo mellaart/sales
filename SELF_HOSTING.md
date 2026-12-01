@@ -200,3 +200,26 @@ verhoging. De app serialiseert eigen verkopen per bedrijf, maar gelijktijdige ha
 limietwijzigingen in de admintool zijn daarmee niet beschermd. Voer die niet tegelijk
 uit met automatische verwerking; voor volledige bescherming is API-ondersteuning voor
 conditionele/atomische wijzigingen nodig.
+
+## Pakketwissels vanuit Assets
+
+Een geaccepteerde uitbreidingsdeal met een herkenbare pakketregel kan via
+`Pakketwissel verwerken` de bestaande pakketassets vervangen. De gekozen
+administratie en relatie begrenzen de selectie. De nieuwe assets starten op de
+startdatum van de deal; de oude assets krijgen de voorafgaande kalenderdatum als
+`decommissionedAt`. Al beëindigde assets worden niet opnieuw aangemaakt.
+Toekomstige assets tellen pas vanaf hun startdatum mee in het actuele assetoverzicht.
+
+Vóór externe wijzigingen bewaart Sales het plan met bronassets en datums in
+`app_settings` onder `deal-package-switch:<deal-id>`. Bronassets worden exclusief
+voor die deal gereserveerd onder `package-switch-source:<asset-id>`. Startgegevens
+kunnen daarna niet meer worden gewijzigd. Een transactievergrendeling voorkomt
+tegelijk verwerken van dezelfde deal; `deal_asset_creations` blijft de registratie
+voor nieuwe assets en beschermt tegen dubbele aanmaak bij onduidelijke antwoorden.
+
+Sales leest alle nieuwe assets terug voordat het oude assets beëindigt. Een
+onderbroken beëindiging kan met dezelfde knop worden hervat: de einddatum wordt
+idempotent gezet en teruggelezen. Pas als alle einddatums bevestigd zijn, is de
+pakketwissel voltooid. Bij een onduidelijke assetaanmaak blijft de bestaande
+handmatige controle van de `pending`-registratie nodig; verwijder zulke regels of
+bronreserveringen niet zonder eerst de werkelijke Smart Trade-status te controleren.

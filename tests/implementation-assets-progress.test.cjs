@@ -5,7 +5,7 @@ const ts=require('typescript');
 const mod={exports:{}};
 let selected=[], calls=0;
 const deps={
- '@/lib/deal-assets':{buildDealAssetPlan:deal=>({items:deal.items})},
+ '@/lib/deal-assets':{buildDealAssetPlan:deal=>({items:deal.items}),getDealPackageSwitch:deal=>deal.packageSwitch},
  '@/lib/local-db':{query:async()=>{calls++;return {rows:selected};}},
 };
 new Function('module','exports','require',ts.transpileModule(fs.readFileSync('lib/implementation-assets-progress.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(mod,mod.exports,name=>deps[name]);
@@ -29,4 +29,13 @@ test('historical completions merge into progress without changing other checks',
  const before=calls;
  await withImplementationAssetProgress([{id:'one'}]);
  assert.equal(calls,before,'projections without progress do not need asset queries');
+});
+
+test('package change only completes after old assets have verified end dates',()=>{
+ const deal={packageSwitch:{from:'starter',to:'basic'},items:[{key:'module'}]};
+ const created=[{plan_key:'module',status:'created',smart_trade_asset_id:123}];
+ assert.equal(allDealAssetsCreated(deal,created),false);
+ assert.equal(allDealAssetsCreated(deal,created,{completed:false,plan:{items:deal.items}}),false);
+ assert.equal(allDealAssetsCreated(deal,created,{completed:true,plan:{items:deal.items}}),true);
+ assert.equal(allDealAssetsCreated(deal,created,{completed:true,plan:{items:[...deal.items,{key:'replacement'}]}}),false);
 });

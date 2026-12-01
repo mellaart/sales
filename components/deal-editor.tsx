@@ -167,6 +167,7 @@ function formatApprovalDate(value: string | null) {
 }
 
 type DealAssetOverview = {
+  packageSwitch?: { from: string; to: string; endDate: string; sourceCount: number; completed: boolean } | null;
   licenseSync?: {status: string; quantity: number; administration?: string; previous?: number; target?: number; message?: string} | null;
   ready: boolean;
   prerequisiteErrors: string[];
@@ -1977,7 +1978,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
     new Date(approvalExpiresAt).getTime() <= Date.now(),
   );
   const assetsComplete = Boolean(
-    assetOverview && assetOverview.total > 0 && assetOverview.createdCount === assetOverview.total,
+    assetOverview && assetOverview.total > 0 && assetOverview.createdCount === assetOverview.total && (!assetOverview.packageSwitch || assetOverview.packageSwitch.completed),
   );
   const assetsPending = Boolean(assetOverview?.pendingCount);
   if (loading) {
@@ -2962,7 +2963,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                   type="button"
                   className="primary-button asset-creation-button"
                   aria-busy={assetCreationBusy}
-                  disabled={assetCreationBusy || !assetOverview?.ready || assetsPending || assetOverview.missingCount === 0}
+                  disabled={assetCreationBusy || !assetOverview?.ready || assetsPending || (assetOverview.missingCount === 0 && !assetOverview.packageSwitch) || assetsComplete}
                   onClick={() => void handleCreateAssets()}
                 >
                   <Boxes size={16} />
@@ -2970,11 +2971,19 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                     ? "Assets aanmaken..."
                     : assetsComplete
                       ? "Assets aangemaakt"
-                      : "Assets aanmaken"}
+                      : assetOverview?.packageSwitch ? "Pakketwissel verwerken" : "Assets aanmaken"}
                 </button>
               </div>
             </div>
 
+            {assetOverview?.packageSwitch ? (
+              <div className="customer-intake-sync-message">
+                Pakketwissel {assetOverview.packageSwitch.from} naar {assetOverview.packageSwitch.to}: {assetOverview.packageSwitch.sourceCount} bestaande assets
+                {" "}{assetOverview.packageSwitch.completed ? "beëindigd" : "beëindigen"} per {new Intl.DateTimeFormat("nl-NL", { dateStyle: "long" }).format(new Date(assetOverview.packageSwitch.endDate))}.
+                {" "}De vervangende assets starten op de ingestelde startdatum.
+                {!assetOverview.packageSwitch.completed && assetOverview.missingCount === 0 ? " Rond de pakketwissel af om de einddatums te bevestigen." : ""}
+              </div>
+            ) : null}
             {assetOverview?.prerequisiteErrors.map((error) => (
               <div className="customer-intake-sync-message error" key={error}>{error}</div>
             ))}

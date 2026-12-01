@@ -6,6 +6,7 @@ const ts=require('typescript');
 async function overview({saved,implementation,license}={}) {
   const m={exports:{}};
   const deps={
+    '@/lib/deal-package-switch':{readPackageSwitch:async()=>null},
     '@/lib/admin-tool-licenses':{getLicenseSync:async()=>license??null},
     '@/lib/implementation-assets-progress':{},
     '@/lib/deal-relation':{getDealRelationId:()=>1902},

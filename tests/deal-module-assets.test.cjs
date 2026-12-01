@@ -43,7 +43,7 @@ test('PostNL remains manual without blocking the supported modules', () => {
   assert.match(plan.warnings[0], /^PostNL:/);
 });
 
-test('one-time setup costs and package changes do not generate module assets', () => {
+test('one-time setup costs and conflicting package changes do not generate module assets', () => {
   const plan = buildDealAssetPlan(expansion('basic', [
     { ...line('Suite MKB koppeling'), cadence: 'once' },
     { ...line('Pakketadvies: Smart Trade Basic naar Premium'), group: 'Pakket' },

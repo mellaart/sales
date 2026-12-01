@@ -159,6 +159,7 @@ type SmartTradeAssetsApiResponse = {
     id?: number | string;
     name?: string | null;
     owner?: unknown;
+    commissionedAt?: string | null;
     decommissionedAt?: string | null;
     quantity?: number | string | null;
     assetclass?: unknown;
@@ -906,6 +907,8 @@ function mapAssetModules(asset: SmartTradeAssetRow) {
 }
 
 function isAssetDecommissioned(asset: SmartTradeAssetRow, now: number) {
+  // Future replacements must not affect the current package or current prices.
+  if (asset.commissionedAt && Date.parse(asset.commissionedAt) > now) return true;
   if (!asset.decommissionedAt) return false;
   const decommissionedAt = Date.parse(asset.decommissionedAt);
   // Uitgebruikname is het eerste tijdstip waarop het asset niet meer meetelt.

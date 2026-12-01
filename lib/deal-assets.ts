@@ -1,6 +1,6 @@
 import type { DealRecord } from "@/lib/supabase";
 
-type PackageKey = "lite" | "starter" | "basic" | "premium" | "enterprise";
+export type PackageKey = "lite" | "starter" | "basic" | "premium" | "enterprise";
 
 type PackageAssetClasses = {
   license: number;
@@ -29,12 +29,14 @@ export type DealAssetPlanItem = {
   assetClassId: number;
   name: string;
   source: string;
+  replacesAssetId?: number;
 };
 
 export type DealAssetPlan = {
   packageKey: PackageKey | null;
   items: DealAssetPlanItem[];
   warnings: string[];
+  packageSwitch?: { from: PackageKey; to: PackageKey };
 };
 
 const PACKAGE_LABELS: Record<PackageKey, string> = {
@@ -363,6 +365,32 @@ function smartConnectTier(connections: number) {
   return { tier: "ten" as const, label: "10 connecties", capacity: 10 };
 }
 
+export function getDealPackageSwitch(deal: Pick<DealRecord, "package_key" | "package_name" | "calculator_inputs">) {
+  const expansion = asRecord(asRecord(deal.calculator_inputs).assetsExpansion);
+  const lines = asArray(expansion.lines).map(asRecord).filter(line => line.group === "Pakket" && line.cadence === "monthly");
+  if (lines.length !== 1) return undefined;
+  const match = String(lines[0].label).match(/^Pakketadvies: (?:Smart Trade )?(Lite|Starter|Basic|Premium|Enterprise) naar (?:Smart Trade )?(Lite|Starter|Basic|Premium|Enterprise)$/i);
+  if (!match) return undefined;
+  const from = match[1].toLowerCase() as PackageKey;
+  const to = match[2].toLowerCase() as PackageKey;
+  if (from === to || to !== packageKeyForDeal(deal)) return undefined;
+  return { from, to };
+}
+
+// Map by semantic role, never by the numerical distance between class IDs.
+export function packageSwitchClass(from: PackageKey, to: PackageKey, assetClassId: number) {
+  const flatten = (classes: PackageAssetClasses): Array<[string, number]> => Object.entries(classes).flatMap(([key, value]) =>
+    typeof value === "number" ? [[key, value] as [string, number]]
+      : Object.entries(value).map(([child, id]) => [`${key}.${child}`, id] as [string, number]));
+  const source = flatten(PACKAGE_ASSET_CLASSES[from]);
+  const target = new Map(flatten(PACKAGE_ASSET_CLASSES[to]));
+  const roles = source.filter(([, id]) => id === assetClassId).map(([role]) => role);
+  if (!roles.length) return null;
+  const ids = new Set(roles.map(role => target.get(role)));
+  if (ids.size !== 1 || ids.has(undefined)) throw new Error(`Geen eenduidige doelklasse voor assetklasse ${assetClassId}.`);
+  return { assetClassId: [...ids][0]!, isLicense: roles.includes("license") };
+}
+
 function buildBaseDealAssetPlan(deal: Pick<DealRecord, "package_key" | "package_name" | "calculator_inputs" | "modules">): DealAssetPlan {
   const inputs = asRecord(deal.calculator_inputs);
   const packageKey = packageKeyForDeal(deal);
@@ -373,12 +401,31 @@ function buildBaseDealAssetPlan(deal: Pick<DealRecord, "package_key" | "package_
     const classes = PACKAGE_ASSET_CLASSES[packageKey];
     const expansion = asRecord(inputs.assetsExpansion);
     const items: DealAssetPlanItem[] = [];
+    const packageSwitch = getDealPackageSwitch(deal);
     for (const [index, raw] of asArray(expansion.lines).entries()) {
       const line = asRecord(raw);
       if (line.cadence === "once") continue;
       const label = String(line.label ?? "");
       const group = String(line.group ?? "");
       const quantity = Number(line.quantity);
+      if (group === "Pakket" && packageSwitch) {
+        const quantities = moduleQuantities(deal);
+        if (!quantities.size) {
+          const note = String(line.note ?? "").replace(/^[^:]+:\s*/, "");
+          for (const label of note.split(", ").filter(Boolean)) {
+            const key = Object.keys(MODULE_LABELS).find(key => MODULE_LABELS[key].toLowerCase() === label.trim().toLowerCase());
+            if (key) quantities.set(key, 1);
+            else warnings.push(`Module ${label} van de pakketwissel is niet herkend.`);
+          }
+        }
+        for (const [key, count] of quantities) {
+          const id = key === "suiteMkb" ? classes.smartConnect.suiteMkb : classes.modules[key];
+          if (!id || count > 1000) { warnings.push(`Module ${key} kan niet automatisch worden verwerkt.`); continue; }
+          addRepeated(items, `package-module-${key}`, id,
+            `Smart Trade ${PACKAGE_LABELS[packageKey]} ${key === "suiteMkb" ? "connect Suite MKB" : `module - ${MODULE_LABELS[key]}`}`, count, "Pakketwissel: nieuwe module");
+        }
+        continue;
+      }
       if (group === "Modules") {
         // Existing expansion quotes combine multiple modules in one display line.
         // Keep the original key for single-module lines to preserve creation history.
@@ -426,7 +473,7 @@ function buildBaseDealAssetPlan(deal: Pick<DealRecord, "package_key" | "package_
       }
       addRepeated(items, `expansion-${index}`, assetClass, assetName, quantity, group);
     }
-    return {packageKey,items,warnings};
+    return {packageKey,items,warnings, ...(packageSwitch ? { packageSwitch } : {})};
   }
 
   if (!packageKey) {

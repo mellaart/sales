@@ -68,3 +68,12 @@ test('filters detail responses and skips fetching already decommissioned assets'
   assert.deepEqual(assets.map(a => a.id), ['3']);
   assert.equal(calls.includes('/v3/api/assets/1'), false);
 });
+
+test('future replacements only count from their commissioned date', async () => {
+ const {assets}=await loadAssets([
+  asset(1,null,{commissionedAt:'2026-07-01T00:00:01Z'}),
+  asset(2,null,{commissionedAt:'2026-07-01T00:00:00Z'}),
+  asset(3,null,{commissionedAt:'2026-06-30T00:00:00Z'}),
+ ]);
+ assert.deepEqual(assets.map(a=>a.id),['2','3']);
+});

@@ -12,7 +12,7 @@ import { INSPECTION_ADMINISTRATION_ARTICLES, getInspectionAdministrationLines, g
 import { EXTRA_ADMINISTRATION_ARTICLES, EXTRA_ADMINISTRATION_MONTHLY_PRICES, getExtraAdministrationLines } from "@/lib/extra-administrations";
 import { getAssetExpansionTotals } from "@/lib/asset-expansions";
 import { createDealWithFallback } from "@/lib/deal-storage";
-import { getTravelCostQuoteForPostcode, normalizePostcodePrefix } from "@/lib/price-config";
+import { getTravelCostQuoteForPostcode, normalizePostcodePrefix, type EditablePricingConfig } from "@/lib/price-config";
 import {
   MODULES,
   PACKAGES,
@@ -554,6 +554,50 @@ function buildAssetDealNotes(relation: RelationOption, lines: AssetExpansionLine
   ].join("\n");
 }
 
+// Price every administration independently so one administration's newer package
+// cannot hide another one's assets. Selection only scopes the offered expansion.
+function getRelationCurrentPrices(assets: AssetRecord[], config: EditablePricingConfig) {
+  const groups = new Map<string, AssetRecord[]>();
+  const hasMultipleAdministrations = getPackageAdministrationNames(assets).length > 1;
+  for (const asset of assets) {
+    const key = hasMultipleAdministrations
+      ? (getAdministrationNames([asset])[0] ?? "").toLocaleLowerCase("nl-NL")
+      : "";
+    const group = groups.get(key) ?? [];
+    group.push(asset);
+    groups.set(key, group);
+  }
+
+  let packageMonthly = 0;
+  let customerPortalMonthly = 0;
+  for (const group of groups.values()) {
+    const visible = getVisibleAssets(group);
+    const packageName = visible.map(getSmartTradePackageName).find(Boolean);
+    const pkg = config.packages.find((candidate) => candidate.name === packageName);
+    if (pkg) {
+      const extraUsers = getExtraUserLicenseCount(visible, pkg.name);
+      const moduleKeys = applyModuleDependencies(getModuleKeysFromAssets(visible, config.modules));
+      packageMonthly += pkg.licenseFirst + extraUsers * pkg.licenseExtra
+        + (hasSupportAsset(visible) ? pkg.supportFirst + extraUsers * pkg.supportExtra : 0)
+        + getModuleMonthlyForPackage(moduleKeys, pkg, config.modules);
+    }
+    const portalKeys = getCustomerPortalKeysFromAssets(visible, config.customerPortalOptions);
+    customerPortalMonthly += config.customerPortalOptions
+      .filter((option) => portalKeys.includes(option.key))
+      .reduce((sum, option) => sum + option.monthlyPrice, 0);
+  }
+
+  const smartConnectMonthly = getSmartConnectRows(assets).reduce((sum, row) =>
+    sum + row.quantity * getSmartConnectPricing(
+      row.connections, config.smartConnectTiers, config.smartConnectExtraConnectionPrice,
+    ).monthlyTotal, 0);
+  const serviceCounts = getServiceCostCounts(assets);
+  const annual = config.serviceCostOptions.reduce((sum, option) =>
+    sum + (serviceCounts[option.key] ?? 0) * option.annualPrice, 0);
+  return { packageMonthly, customerPortalMonthly, smartConnectMonthly,
+    monthly: packageMonthly + customerPortalMonthly + smartConnectMonthly, annual };
+}
+
 export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?: boolean }) {
   const router = useRouter();
   const { user, profile } = useAuth();
@@ -608,6 +652,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     return () => controller.abort();
   }, []);
 
+  const relationCurrentPrices = useMemo(() => getRelationCurrentPrices(assets, pricingConfig), [assets, pricingConfig]);
   const administrationNames = useMemo(() => getPackageAdministrationNames(assets), [assets]);
   const needsAdministration = !pinQuote && administrationNames.length > 1 && !administrationNames.includes(selectedAdministration);
   const administrationAssets = useMemo(() => pinQuote ? assets : getAdministrationAssets(assets, selectedAdministration), [assets, selectedAdministration, pinQuote]);
@@ -733,9 +778,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     : 0;
   const missingSupportMonthlyTotal = missingSupportBaseTotal + missingSupportExtraTotal;
   const customerPortalMonthlyTotal = selectedCustomerPortalOptions.reduce((sum, option) => sum + option.monthlyPrice, 0);
-  const currentCustomerPortalMonthlyTotal = pricingConfig.customerPortalOptions
-    .filter((option) => currentCustomerPortalKeys.includes(option.key))
-    .reduce((sum, option) => sum + option.monthlyPrice, 0);
 
   const hasModuleSelectionChanges = !isSameModuleSelection(currentModuleKeys, selectedModuleKeys);
   const hasPackageChange = Boolean(selectedPackage && targetPackage && selectedPackage.key !== targetPackage.key);
@@ -759,14 +801,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const recurringMonthlyDelta = targetRecurringMonthly - currentRecurringMonthly;
   const existingSmartConnectAssetTotal = existingSmartConnectRows.reduce((sum, row) => sum + row.quantity, 0);
   const existingSmartConnectTotal = existingSmartConnectRows.reduce((sum, row) => sum + row.totalConnections, 0);
-  const existingSmartConnectMonthlyTotal = existingSmartConnectRows.reduce(
-    (sum, row) => sum + row.quantity * getSmartConnectPricing(
-      row.connections,
-      pricingConfig.smartConnectTiers,
-      pricingConfig.smartConnectExtraConnectionPrice,
-    ).monthlyTotal,
-    0,
-  );
   const customerPortalAddedOptions = useMemo(
     () => selectedCustomerPortalOptions.filter((option) => !currentCustomerPortalKeys.includes(option.key)),
     [currentCustomerPortalKeys, selectedCustomerPortalOptions],
@@ -994,11 +1028,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const travelCostTotal = effectiveIncludeTravelCosts && travelCostQuote
     ? totalTravelVisits * travelCostQuote.pricePerDay
     : 0;
-  const currentCompleteMonthly = currentRecurringMonthly
-    + currentCustomerPortalMonthlyTotal
-    + existingSmartConnectMonthlyTotal;
+  const currentCompleteMonthly = relationCurrentPrices.monthly;
   const newCompleteMonthly = currentCompleteMonthly + assetExpansionTotals.monthly;
-  const currentCompleteAnnual = existingServiceCostAnnualTotal;
+  const currentCompleteAnnual = relationCurrentPrices.annual;
   const newCompleteAnnual = currentCompleteAnnual + assetExpansionTotals.annual;
   const transferHint = needsAdministration ? "Kies eerst een administratie." : !selectedRelation
     ? "Kies eerst een relatie. Daarna kun je geselecteerde uitbreidingen doorzetten naar Deals."
@@ -1173,9 +1205,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               newMonthly: newCompleteMonthly,
               currentAnnual: currentCompleteAnnual,
               newAnnual: newCompleteAnnual,
-              currentPackageMonthly: currentRecurringMonthly,
-              currentCustomerPortalMonthly: currentCustomerPortalMonthlyTotal,
-              currentSmartConnectMonthly: existingSmartConnectMonthlyTotal,
+              currentPackageMonthly: relationCurrentPrices.packageMonthly,
+              currentCustomerPortalMonthly: relationCurrentPrices.customerPortalMonthly,
+              currentSmartConnectMonthly: relationCurrentPrices.smartConnectMonthly,
             },
             guidanceText: pinQuote ? getWorldlineQuoteGuidance(worldlineQuote, offerGuidance) : offerGuidance.trim() || undefined,
             createdAt: new Date().toISOString(),
@@ -2049,7 +2081,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div>
               <div className="eyebrow">Offerte</div>
               <h2 className="headline">Complete prijsvergelijking</h2>
-              <p className="subtext">Alle huidige bedragen en gekozen uitbreidingen zijn samengevoegd. Je hoeft niets meer handmatig op te tellen.</p>
+              <p className="subtext">De huidige prijzen omvatten alle administraties van deze relatie. De gekozen uitbreidingen worden daar één keer bij opgeteld.</p>
             </div>
             <div className="icon-badge"><FileText size={26} /></div>
           </div>
@@ -2074,9 +2106,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </div>
 
               <div className={styles.priceComparisonBreakdown}>
-                <div><span>Huidig pakket, gebruikers, support en modules</span><strong>{euro.format(currentRecurringMonthly)} p/m</strong></div>
-                <div><span>Huidig klantenportaal</span><strong>{euro.format(currentCustomerPortalMonthlyTotal)} p/m</strong></div>
-                <div><span>Huidig Smart Connect</span><strong>{euro.format(existingSmartConnectMonthlyTotal)} p/m</strong></div>
+                <div><span>Huidige pakketten, gebruikers, support en modules</span><strong>{euro.format(relationCurrentPrices.packageMonthly)} p/m</strong></div>
+                <div><span>Huidige klantportalen</span><strong>{euro.format(relationCurrentPrices.customerPortalMonthly)} p/m</strong></div>
+                <div><span>Huidig Smart Connect</span><strong>{euro.format(relationCurrentPrices.smartConnectMonthly)} p/m</strong></div>
               </div>
 
               {(currentCompleteAnnual > 0 || newCompleteAnnual > 0) ? (

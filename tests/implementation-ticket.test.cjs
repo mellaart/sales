@@ -16,6 +16,8 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     let fail = false;
     const nameModule = {exports:{}};
     new Function('module','exports',ts.transpileModule(fs.readFileSync('lib/implementation-ticket-name.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(nameModule,nameModule.exports);
+    assert.equal(nameModule.exports.getImplementationTicketName('Implementatie Smart Trade Premium'), 'Implementatie Smart Trade Premium');
+    assert.equal(nameModule.exports.getImplementationTicketName('Implementatie (Smart Trade Premium)'), 'Implementatie Smart Trade Premium');
     const dependencies = {
       '@/lib/implementation-ticket-name': nameModule.exports,
       '@/lib/implementation-ticket-hours': { getImplementationTicketHours: async () => ({ workedHours: 12.5, workedDays: 12.5 / 6, hoursPerDay: 6 }) },
@@ -48,7 +50,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal((await post({billingOrder:true})).status,400);
     const results = await Promise.all([post(),post()]);
     assert.ok(results.some(r => r.status === 200)); assert.equal(calls.length,1);
-    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie (Premium)',description:'Consultancy',labels:[100,99],primaryLabel:100,priority:2,defaultWorkType:17,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100}} } });
+    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie Smart Trade Premium',description:'Consultancy',labels:[100,99],primaryLabel:100,priority:2,defaultWorkType:17,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100}} } });
     assert.equal((await post()).body.alreadyCreated,true); assert.equal(calls.length,1);
     assignedConsultantId = 'consultant'; // A configured consultant must also remain unassigned in Troublefree.
     implementationId = 'uncertain'; fail = true;
@@ -140,7 +142,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal((await post()).status,400);
     assert.equal((await post({billingOrder:'701'})).status,200);
     assert.equal(calls.at(-1).payload.billingOrder,701);
-    assert.equal(calls.at(-1).payload.name,'Implementatie (Module 2)');
+    assert.equal(calls.at(-1).payload.name,'Implementatie Smart Trade Module 2');
     assert.equal(calls.at(-1).payload.contractOrder,undefined);
     for (const call of calls) {
       assert.equal(Object.hasOwn(call.payload, 'employee'), false);

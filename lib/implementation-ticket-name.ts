@@ -3,7 +3,8 @@ export function getImplementationTicketName(orderReference?: string | null, pack
   const clean = (value?: string | null) => (value ?? "").trim()
     .replace(/^Implementatie\b\s*/i, "")
     .replace(/^\((.*)\)$/, "$1")
+    .replace(/^Smart\s+Trade\b[\s-]*/i, "")
     .trim();
   const label = clean(orderReference) || clean(packageName);
-  return label ? `Implementatie (${label})` : "Implementatie";
+  return label ? `Implementatie Smart Trade ${label}` : "Implementatie";
 }

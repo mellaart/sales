@@ -1,5 +1,6 @@
 "use client";
 
+import { getImplementationTicketName } from "@/lib/implementation-ticket-name";
 import { useEffect, useState } from "react";
 import type { CreatedModuleOrder } from "@/lib/implementation-order-batch";
 
@@ -61,7 +62,7 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
 
   return <section className="card panel deal-upselling-ticket">
     <h2>Implementatie ticket</h2>
-    <p>Naam: <strong>Implementatie</strong> · Prioriteit: <strong>2 - Middel</strong></p>
+    <p>Naam: <strong>{getImplementationTicketName(state?.orders.find(order => order.orderId === orderId)?.reference)}</strong> · Prioriteit: <strong>2 - Middel</strong></p>
     <p>Primair label: Consultancy · Labels: Fixed fee, Consultancy</p>
     <p>Relatie: {state?.relationId ?? "Nog niet gekoppeld"} · Standaard werktype: Orderbasis</p>
     <h3>Gemaakte kosten</h3>

@@ -1,3 +1,4 @@
+import { getImplementationTicketName } from "@/lib/implementation-ticket-name";
 import { NextResponse } from "next/server";
 import { requireLocalUser } from "@/lib/local-auth";
 import { executeLocalTableQuery } from "@/lib/local-table";
@@ -18,8 +19,8 @@ async function load(request: Request, context: Context, write: boolean) {
   if (!actor.ok) return { error: json({ error: "Niet ingelogd." }, 401) };
   if (write && !isProtectedAdminEmail(actor.user.email)) return { error: json({ error: "Geen rechten om implementatietickets aan te maken." }, 403) };
   const { dealId } = await context.params;
-  const access = await executeLocalTableQuery({ table: "deals", action: "select", select: "id,accepted_at,smart_trade_relation_id,calculator_inputs", filters: [{ column: "id", op: "eq", value: dealId }], maybeSingle: true }, { user: actor.user, profile: actor.profile });
-  const deal = access.data as { id: string; accepted_at: string | null; smart_trade_relation_id: number | null; calculator_inputs: { quoteLayout?: string } | null } | null;
+  const access = await executeLocalTableQuery({ table: "deals", action: "select", select: "id,accepted_at,package_name,smart_trade_relation_id,calculator_inputs", filters: [{ column: "id", op: "eq", value: dealId }], maybeSingle: true }, { user: actor.user, profile: actor.profile });
+  const deal = access.data as { id: string; package_name?: string | null; accepted_at: string | null; smart_trade_relation_id: number | null; calculator_inputs: { quoteLayout?: string } | null } | null;
   if (!deal) return { error: json({ error: "Deal niet toegankelijk." }, 404) };
   if (deal.calculator_inputs?.quoteLayout !== "assets-expansion") return { error: json({ error: "Dit ticket is alleen bedoeld voor upselling vanuit Assets." }, 409) };
   const key = `deal-ticket:${deal.id}`;
@@ -51,6 +52,7 @@ export async function POST(request: Request, context: Context) {
     if (!relation) return json({ error: "Koppel eerst de klantrelatie aan deze deal." }, 400);
     const orderId = positiveId(input?.orderId);
     if (!orderId || !orders!.some(order => positiveId(order.orderId) === orderId)) return json({ error: "Maak eerst de verkooporders van deze deal aan en selecteer de kostenorder." }, 400);
+    const ticketName = getImplementationTicketName(orders!.find(order => Number(order.orderId) === orderId)?.reference, deal!.package_name);
     const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });
     const claimPayload = JSON.stringify({ status: "pending", orderId: String(orderId), createdBy: actor!.user.id, attemptedAt: new Date().toISOString(), ...(ticket ? { previousAttempt: ticket } : {}) });
     const claim = ticket
@@ -59,7 +61,7 @@ export async function POST(request: Request, context: Context) {
     if (!claim.rows.length) return json({ error: "Dit ticket wordt al aangemaakt. Vernieuw de status." }, 409);
     // IDs verified against the live Troublefree label and work-type configuration.
     const response = await fetchWithSmartTradeTimeout("https://my.troublefree.nl/v3/api/ticketing/tickets", headers, "live", {
-      method: "POST", body: JSON.stringify({ name: "Implementatie", description: "Consultancy", priority: 2, primaryLabel: 100, labels: [99, 100], relation, defaultWorkType: 17, billingOrder: orderId, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
+      method: "POST", body: JSON.stringify({ name: ticketName, description: "Consultancy", priority: 2, primaryLabel: 100, labels: [99, 100], relation, defaultWorkType: 17, billingOrder: orderId, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) {

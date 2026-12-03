@@ -1,3 +1,4 @@
+import { getImplementationTicketName } from "@/lib/implementation-ticket-name";
 import { getImplementationTicketHours } from "@/lib/implementation-ticket-hours";
 import { NextResponse } from "next/server";
 import { requireLocalUser } from "@/lib/local-auth";
@@ -14,12 +15,12 @@ const positiveId = (value: unknown) => {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
-type TicketImplementation = { id: string; deal_id: string; smart_trade_order_id?: string | null; smart_trade_order_pending_at?: string | null };
+type TicketImplementation = { id: string; deal_id: string; package_name?: string | null; smart_trade_order_id?: string | null; smart_trade_order_pending_at?: string | null };
 async function billingOrders(implementation: TicketImplementation) {
   const { rows } = await query<{ payload: { status?: string; orders?: Array<{ orderId: string; reference: string }>; orderId?: string } }>("select payload from public.app_settings where key=$1", [`deal-order:${implementation.deal_id}`]);
   const batch = rows[0]?.payload;
   if (batch?.status === "pending" || (!batch && implementation.smart_trade_order_pending_at)) return [];
-  const orders = batch?.orders?.length ? batch.orders : (batch?.orderId || implementation.smart_trade_order_id || "").split(",").map(id => ({ orderId: id.trim(), reference: "Implementatie" }));
+  const orders = batch?.orders?.length ? batch.orders : (batch?.orderId || implementation.smart_trade_order_id || "").split(",").map(id => ({ orderId: id.trim(), reference: implementation.package_name ? `Implementatie ${implementation.package_name}` : "Implementatie" }));
   return orders.filter(order => /^[1-9][0-9]*$/.test(order.orderId) && positiveId(order.orderId));
 }
 
@@ -30,7 +31,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     if (!isProtectedAdminEmail(actor.user.email)) return json({ error: "Je hebt geen rechten om het implementatieticket aan te maken." }, 403);
     const { implementationId } = await context.params;
     const access = await executeLocalTableQuery({
-      table: "implementations", action: "select", select: "id,deal_id,smart_trade_order_id,smart_trade_order_pending_at",
+      table: "implementations", action: "select", select: "id,deal_id,package_name,smart_trade_order_id,smart_trade_order_pending_at",
       filters: [{ column: "id", op: "eq", value: implementationId }], maybeSingle: true,
     }, { user: actor.user, profile: actor.profile });
     const implementation = access.data as TicketImplementation | null;
@@ -47,13 +48,14 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     if (previousAttempt && (!previousAttempt.attemptedAt || !Number.isFinite(Date.parse(previousAttempt.attemptedAt)) || Date.now() - Date.parse(previousAttempt.attemptedAt) < 300_000)) {
       return json({ error: "Wacht minimaal vijf minuten na de vorige poging en controleer in Troublefree of er geen ticket bestaat." }, 409);
     }
-    const { rows } = await query<{ smart_trade_relation_id: number | null }>("select smart_trade_relation_id from public.deals where id = $1", [implementation.deal_id]);
+    const { rows } = await query<{ smart_trade_relation_id: number | null; package_name: string | null }>("select smart_trade_relation_id,package_name from public.deals where id = $1", [implementation.deal_id]);
     const relation = positiveId(rows[0]?.smart_trade_relation_id);
     if (!relation) return json({ error: "Het relatienummer ontbreekt. Koppel eerst de klantrelatie aan deze deal." }, 400);
     const orders = await billingOrders(implementation);
     const selected = input?.billingOrder ?? (orders.length === 1 ? orders[0].orderId : null);
     const billingOrder = (typeof selected === "number" || typeof selected === "string" && /^[1-9][0-9]*$/.test(selected)) ? positiveId(selected) : null;
     if (!billingOrder || !orders.some(order => Number(order.orderId) === billingOrder)) return json({ error: orders.length ? "Selecteer een aangemaakte verkooporder van deze implementatie als billing order." : "Maak eerst de verkooporder voor deze implementatie aan." }, 400);
+    const ticketName = getImplementationTicketName(orders.find(order => Number(order.orderId) === billingOrder)?.reference, rows[0]?.package_name);
     const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });
     const claimPayload = JSON.stringify({ status: "pending", billingOrder, createdBy: actor.user.id, attemptedAt: new Date().toISOString(),
       ...(previousAttempt ? { previousAttempt, retryConfirmedBy: actor.user.id } : {}),
@@ -64,7 +66,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     if (!claim.rows.length) return json({ error: "Dit implementatieticket wordt al aangemaakt. Probeer de status later opnieuw te controleren." }, 409);
     // Retain the claim on network errors or ambiguous replies: a retry must not create a duplicate.
     const response = await fetchWithSmartTradeTimeout("https://my.troublefree.nl/v3/api/ticketing/tickets", headers, "live", {
-      method: "POST", body: JSON.stringify({ relation, name: "Implementatie", description: "Consultancy", labels: [100, 99], primaryLabel: 100, priority: 2, defaultWorkType: 17, billingOrder, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
+      method: "POST", body: JSON.stringify({ relation, name: ticketName, description: "Consultancy", labels: [100, 99], primaryLabel: 100, priority: 2, defaultWorkType: 17, billingOrder, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) {
@@ -90,7 +92,7 @@ async function ticketAccess(request: Request, context: TicketContext, write: boo
   if (write && !isProtectedAdminEmail(actor.user.email)) return { ok: false, status: 403, error: "Je hebt geen rechten om een implementatieticket te koppelen." } as const;
   const { implementationId } = await context.params;
   const result = await executeLocalTableQuery({
-    table: "implementations", action: "select", select: "id,deal_id,smart_trade_order_id,smart_trade_order_pending_at",
+    table: "implementations", action: "select", select: "id,deal_id,package_name,smart_trade_order_id,smart_trade_order_pending_at",
     filters: [{ column: "id", op: "eq", value: implementationId }], maybeSingle: true,
   }, { user: actor.user, profile: actor.profile });
   const implementation = result.data as TicketImplementation | null;

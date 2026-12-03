@@ -12,7 +12,10 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     let deal = { id: 'deal', accepted_at: '2026-12-01', smart_trade_relation_id: 123, calculator_inputs: { quoteLayout: 'assets-expansion' } };
     const calls = [];
     let fail = false;
+    const nameModule = {exports:{}};
+    new Function('module','exports',ts.transpileModule(fs.readFileSync('lib/implementation-ticket-name.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(nameModule,nameModule.exports);
     const dependencies = {
+      '@/lib/implementation-ticket-name': nameModule.exports,
       'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
       '@/lib/local-auth': { requireLocalUser: async () => actor },
       '@/lib/local-db': { query: (sql, values) => db.query(sql, values) },
@@ -51,7 +54,7 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     assert.equal(calls.length, 0);
     const results = await Promise.all([post(), post()]);
     assert.ok(results.some(result => result.status === 201)); assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0], { name: 'Implementatie', description: 'Consultancy', priority: 2, primaryLabel: 100, labels: [99,100], relation: 123, defaultWorkType: 17, billingOrder: 456, mainTask: { name: 'Consultancy', assignedTo: { team: 100 } } });
+    assert.deepEqual(calls[0], { name: 'Implementatie (Module A)', description: 'Consultancy', priority: 2, primaryLabel: 100, labels: [99,100], relation: 123, defaultWorkType: 17, billingOrder: 456, mainTask: { name: 'Consultancy', assignedTo: { team: 100 } } });
     assert.equal((await get()).body.ticketId, '987'); assert.equal((await get()).body.orderId, '456');
     assert.equal((await post()).body.alreadyCreated, true); assert.equal(calls.length, 1);
     await db.exec("delete from app_settings where key='deal-ticket:deal'");

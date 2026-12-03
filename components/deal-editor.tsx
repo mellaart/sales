@@ -998,23 +998,23 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
     return true;
   }
 
-  async function handleImplementationTicket(mode: "create" | "link" | "retry" = "create") {
+  async function handleImplementationTicket(mode: "create" | "link" | "retry" | "unlink" = "create") {
     if (!implementation || !canManageImplementation || !implementationTicketLoaded || (implementationTicketPending && mode !== "retry") || implementationTicketBusy) return;
     if (mode === "retry" && !window.confirm("Heb je in Troublefree gecontroleerd dat er geen implementatieticket is aangemaakt? Alleen dan kun je veilig opnieuw proberen.")) return;
     setImplementationTicketBusy(true);
     setImplementationTicketMessage("");
     try {
       const response = await fetch(`/api/implementations/${encodeURIComponent(implementation.id)}/ticket`, {
-        method: mode === "link" ? "PUT" : "POST",
+        method: mode === "unlink" ? "DELETE" : mode === "link" ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
-        ...(mode === "link" ? { body: JSON.stringify({ ticketId: existingImplementationTicketId.trim(), ...(implementationTicketId ? { expectedTicketId: implementationTicketId } : {}) }) } : { body: JSON.stringify({ retryConfirmed: mode === "retry" }) }),
+        ...(mode === "unlink" ? { body: JSON.stringify({ expectedTicketId: implementationTicketId }) } : mode === "link" ? { body: JSON.stringify({ ticketId: existingImplementationTicketId.trim(), ...(implementationTicketId ? { expectedTicketId: implementationTicketId } : {}) }) } : { body: JSON.stringify({ retryConfirmed: mode === "retry" }) }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Ticket verwerken mislukt.");
-      setImplementationTicketId(data.ticketId);
+      setImplementationTicketId(data.ticketId || "");
       setImplementationTicketPending(false);
       setExistingImplementationTicketId("");
-      setImplementationTicketMessage(`Implementatie ticket ${data.ticketId} ${mode === "link" ? "gekoppeld" : data.alreadyCreated ? "bestaat al" : "aangemaakt"}.`);
+      setImplementationTicketMessage(mode === "unlink" ? "Ticket ontkoppeld. Het ticket blijft bestaan in Troublefree. Je kunt nu een nieuw ticket aanmaken." : `Implementatie ticket ${data.ticketId} ${mode === "link" ? "gekoppeld" : data.alreadyCreated ? "bestaat al" : "aangemaakt"}.`);
     } catch (error) {
       setImplementationTicketMessage(error instanceof Error ? error.message : "Ticket aanmaken mislukt.");
     } finally { setImplementationTicketBusy(false); }
@@ -2818,6 +2818,10 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                       </button>
                     </>
                   ) : null}
+                {implementationTicketId && canManageImplementation ? (
+                  <button type="button" className="secondary-button" disabled={implementationTicketBusy || !implementationTicketLoaded || implementationTicketPending}
+                    onClick={() => void handleImplementationTicket("unlink")}>Ticket ontkoppelen</button>
+                ) : null}
                 {implementationTicketPending && canManageImplementation ? (
                   <button type="button" className="secondary-button" disabled={implementationTicketBusy}
                     onClick={() => void handleImplementationTicket("retry")}>Ticket opnieuw aanmaken</button>

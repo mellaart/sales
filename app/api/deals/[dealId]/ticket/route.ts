@@ -72,3 +72,24 @@ export async function POST(request: Request, context: Context) {
     return json({ ticketId: String(ticketId), orderId: String(orderId) }, 201);
   } catch { return json({ error: "Ticketaanmaak kon niet worden bevestigd. Controleer eerst Troublefree voordat je opnieuw probeert." }, 502); }
 }
+
+export async function DELETE(request: Request, context: Context) {
+  try {
+    const access = await load(request, context, true);
+    if (access.error) return access.error;
+    const body = await request.json().catch(() => null);
+    const expected = typeof body?.expectedTicketId === "string" && /^[1-9][0-9]*$/.test(body.expectedTicketId) ? positiveId(body.expectedTicketId) : null;
+    if (!expected) return json({ error: "Het huidige ticket-ID ontbreekt of is ongeldig." }, 400);
+    // Compare and remove atomically; pending creations and changed links cannot be removed.
+    // Keep an audit copy without touching the actual Troublefree ticket or the order.
+    const result = await query(`with removed as (
+      delete from public.app_settings where key=$1 and payload->>'ticketId'=$2 returning payload
+    ) insert into public.app_settings (key,payload)
+      select $3, payload || $4::jsonb from removed returning key`, [
+      access.key, String(expected), `${access.key}:unlinked:${crypto.randomUUID()}`,
+      JSON.stringify({ unlinkedBy: access.actor!.user.id, unlinkedAt: new Date().toISOString() }),
+    ]);
+    if (!result.rows.length) return json({ error: "De ticketkoppeling is gewijzigd of er is geen gekoppeld ticket. Vernieuw eerst de status." }, 409);
+    return json({ ticketId: null, pending: false });
+  } catch { return json({ error: "Ticket ontkoppelen mislukt. Vernieuw de status voordat je opnieuw probeert." }, 500); }
+}

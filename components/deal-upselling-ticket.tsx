@@ -25,6 +25,20 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
     return () => controller.abort();
   }, [endpoint, orderRevision, revision]);
 
+  async function unlinkTicket() {
+    if (busy || !canManage || !state?.ticketId) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(endpoint, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ expectedTicketId: state.ticketId }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Ticket ontkoppelen mislukt.");
+      setState({ ...state, ticketId: null, orderId: null, pending: false });
+      setMessage("Ticket ontkoppeld. Het ticket blijft bestaan in Troublefree. Je kunt nu een nieuw ticket aanmaken.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Ticket ontkoppelen mislukt."); }
+    finally { setBusy(false); }
+  }
+
   async function createTicket() {
     if (busy || !state) return;
     if (state.pending && !window.confirm("Heb je in Troublefree gecontroleerd dat er geen ticket is aangemaakt? Alleen dan kun je veilig opnieuw proberen.")) return;
@@ -61,6 +75,7 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
       {!accepted ? <p>De klant moet eerst akkoord geven voordat je het ticket kunt aanmaken.</p> : null}
       <button type="button" className="primary-button" disabled={!canManage || !accepted || !state?.relationId || !orderId || !state || busy} onClick={() => void createTicket()}>{busy ? "Aanmaken..." : state?.pending ? "Ticket opnieuw aanmaken" : "Implementatie ticket aanmaken"}</button>
     </>}
+    {state?.ticketId && canManage ? <button type="button" className="secondary-button" disabled={busy} onClick={() => void unlinkTicket()}>Ticket ontkoppelen</button> : null}
     <button type="button" className="secondary-button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Status vernieuwen</button>
     {message ? <p role="status">{message}</p> : null}
   </section>;

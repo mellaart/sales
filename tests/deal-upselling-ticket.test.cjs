@@ -64,5 +64,30 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     fail = false;
     const retry = await Promise.all([post({ orderId: '456', retryConfirmed: true }), post({ orderId: '456', retryConfirmed: true })]);
     assert.ok(retry.some(result => result.status === 201)); assert.equal(calls.length, 3);
+
+    // Unlink only the displayed, confirmed ticket; preserve the external ticket and audit.
+
+    const unlink = expectedTicketId => module.exports.DELETE(new Request('https://example.test', { method: 'DELETE', body: JSON.stringify({ expectedTicketId }) }), context);
+    const beforeUnlinkCalls = calls.length;
+    actor.ok = false; assert.equal((await unlink('987')).status, 401); actor.ok = true;
+    actor.user.email = 'other@example.test'; assert.equal((await unlink('987')).status, 403); actor.user.email = 'admin@example.test';
+    for (const invalid of [undefined, null, true, '', '0', '1e3', {}]) assert.equal((await unlink(invalid)).status, 400);
+    assert.equal((await unlink('111')).status, 409);
+    const unlinks = await Promise.all([unlink('987'), unlink('987')]);
+    assert.equal(unlinks.filter(result => result.status === 200).length, 1);
+    assert.equal(unlinks.filter(result => result.status === 409).length, 1);
+    assert.equal((await get()).body.ticketId, null);
+    assert.equal((await get()).body.pending, false);
+    assert.equal(calls.length, beforeUnlinkCalls, 'unlink must never call Troublefree');
+    const audit = await db.query("select payload from app_settings where key like 'deal-ticket:deal:unlinked:%'");
+    assert.equal(audit.rows.length, 1);
+    assert.equal(audit.rows[0].payload.ticketId, '987');
+    assert.equal(audit.rows[0].payload.unlinkedBy, 'admin');
+    assert.ok(audit.rows[0].payload.unlinkedAt);
+    assert.ok([200,201].includes((await post()).status), 'a fresh ticket can be created after unlink');
+    assert.equal(calls.length, beforeUnlinkCalls + 1);
+    await db.query("update app_settings set payload=$2 where key=$1", ['deal-ticket:deal', JSON.stringify({ status: 'pending', attemptedAt: new Date().toISOString() })]);
+    assert.equal((await unlink('987')).status, 409, 'never clear a pending creation');
+    assert.equal((await get()).body.pending, true);
   } finally { await db.close(); }
 });

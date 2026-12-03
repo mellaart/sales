@@ -1,5 +1,6 @@
 "use client";
 
+import ImplementationTicketPanel from "@/components/implementation-ticket-panel";
 import ImplementationBudgetPanel from "@/components/implementation-budget-panel";
 import { selectedEstimateItems } from "@/lib/implementation-estimates";
 import { ImplementationSelect } from "@/components/implementation-select";
@@ -747,6 +748,7 @@ export default function ImplementationEditor({ implementationId }: { implementat
   const [roleTabAccess, setRoleTabAccess] = useState<RoleTabAccessMap>(ROLE_TAB_ACCESS);
   const [accessLoaded, setAccessLoaded] = useState(false);
   const [implementation, setImplementation] = useState<ImplementationRecord | null>(null);
+  const [ticketRevision, setTicketRevision] = useState(0);
   const [linkedDeal, setLinkedDeal] = useState<DealRecord | null>(null);
   const [assignableUsers, setAssignableUsers] = useState<ProfileRecord[]>([]);
   const [customerIntake, setCustomerIntake] = useState<CustomerIntakeProgress | null>(null);
@@ -2456,7 +2458,8 @@ export default function ImplementationEditor({ implementationId }: { implementat
           </div>
         </header>
 
-        <ImplementationBudgetPanel key={`budgetOpen:${user?.id}`} implementationId={implementation.id} canEdit={canEdit} approvals={implementationCustomerWorkApprovals}
+        <ImplementationTicketPanel key={implementation.id} implementationId={implementation.id} canManage={canManageImplementation} onChanged={() => setTicketRevision(value => value + 1)} />
+        <ImplementationBudgetPanel key={`budgetOpen:${user?.id}:${ticketRevision}`} implementationId={implementation.id} canEdit={canEdit} approvals={implementationCustomerWorkApprovals}
           items={selectedEstimateItems([...configuredImplementationTasks, ...configuredImplementationItems], implementationItemProgress, pricingConfig)} />
         <section className="kpi-grid">
           <StatCard title="Pakket" value={implementation.package_name || "-"} icon={Package} sublabel="Gekozen pakket" />

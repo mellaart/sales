@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 
 export default function ImplementationTicketPanel({ implementationId, canManage, onChanged }: { implementationId: string; canManage: boolean; onChanged: () => void }) {
-  const [ticket, setTicket] = useState<{ ticketId: string | null; pending: boolean } | null>(null);
+  const [ticket, setTicket] = useState<{ ticketId: string | null; pending: boolean; orders: Array<{ orderId: string; reference: string }>; billingOrder?: number | null } | null>(null);
+  const [billingOrder, setBillingOrder] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
@@ -14,7 +15,10 @@ export default function ImplementationTicketPanel({ implementationId, canManage,
     void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Ticketstatus laden mislukt.");
-      if (!controller.signal.aborted) setTicket(data);
+      if (!controller.signal.aborted) {
+        setTicket(data);
+        setBillingOrder(data.billingOrder ? String(data.billingOrder) : data.orders?.length === 1 ? data.orders[0].orderId : "");
+      }
     }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
     return () => controller.abort();
   }, [endpoint, revision]);
@@ -24,10 +28,10 @@ export default function ImplementationTicketPanel({ implementationId, canManage,
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch(endpoint, { method: unlink ? "DELETE" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(unlink ? { expectedTicketId: ticket.ticketId } : {}) });
+      const response = await fetch(endpoint, { method: unlink ? "DELETE" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(unlink ? { expectedTicketId: ticket.ticketId } : { billingOrder }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Ticket verwerken mislukt.");
-      setTicket({ ticketId: data.ticketId || null, pending: false });
+      setTicket({ ...ticket, ticketId: data.ticketId || null, pending: false, billingOrder: data.billingOrder ?? null });
       setMessage(unlink ? "Ticket ontkoppeld. Het ticket blijft bestaan in Troublefree. Je kunt nu een nieuw ticket aanmaken." : `Implementatie ticket ${data.ticketId} gekoppeld.`);
       onChanged();
     } catch (error) {
@@ -39,7 +43,13 @@ export default function ImplementationTicketPanel({ implementationId, canManage,
   return <section className="card panel deal-upselling-ticket">
     <h2>Implementatie ticket</h2>
     <p>{ticket?.ticketId ? `Ticket ${ticket.ticketId}` : ticket?.pending ? "Een eerdere ticketaanmaak is nog niet bevestigd. Controleer het ticket in Troublefree en open de deal om de poging te verwerken." : ticket ? "Geen ticket gekoppeld." : "Ticketstatus laden..."}</p>
-    {canManage ? <button type="button" className="secondary-button" disabled={busy || !ticket || ticket.pending} onClick={() => void run(Boolean(ticket?.ticketId))}>
+    {!ticket?.ticketId ? <label><span className="input-label">Billing order (verkooporder)</span>
+      <select className="input" value={billingOrder} disabled={busy || !canManage || !ticket} onChange={event => setBillingOrder(event.target.value)}>
+        <option value="">{ticket?.orders.length ? "Selecteer de verkooporder" : "Maak eerst de implementatieorder aan via de deal"}</option>
+        {ticket?.orders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}
+      </select>
+    </label> : ticket.billingOrder ? <p>Billing order: {ticket.billingOrder}</p> : null}
+    {canManage ? <button type="button" className="secondary-button" disabled={busy || !ticket || ticket.pending || (!ticket.ticketId && !billingOrder)} onClick={() => void run(Boolean(ticket?.ticketId))}>
       {busy ? "Verwerken..." : ticket?.ticketId ? "Ticket ontkoppelen" : "Implementatie ticket aanmaken"}
     </button> : null}
     <button type="button" className="secondary-button" disabled={busy} onClick={() => { setRevision(value => value + 1); onChanged(); }}>Status vernieuwen</button>

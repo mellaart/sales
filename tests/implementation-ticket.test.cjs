@@ -11,6 +11,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     let actor = { ok: true, user: { id: 'admin', email: 'admin@example.test' }, profile: { employee_relation_id: 21 } };
     let implementationId = 'impl';
     let assignedConsultantId = 'consultant';
+    let legacyOrderId = '321';
     let calls = [];
     let fail = false;
     const dependencies = {
@@ -18,7 +19,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
       'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
       '@/lib/local-auth': { requireLocalUser: async () => actor },
       '@/lib/local-db': { query: (sql, values) => db.query(sql, values) },
-      '@/lib/local-table': { executeLocalTableQuery: async () => ({ data: implementationId ? { id: implementationId, deal_id: 'deal', assigned_consultant_id: assignedConsultantId } : null }) },
+      '@/lib/local-table': { executeLocalTableQuery: async () => ({ data: implementationId ? { id: implementationId, deal_id: 'deal', assigned_consultant_id: assignedConsultantId, smart_trade_order_id: legacyOrderId } : null }) },
       '@/lib/protected-admin': { isProtectedAdminEmail: email => email === 'admin@example.test' },
       '@/lib/smart-trade-pull-test': {
         getSmartTradePullHeaders: () => ({ Authorization: 'test', Company: 'test' }),
@@ -45,9 +46,13 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     // The logged-in administrator's employee ID must not be used.
     actor.profile.employee_relation_id = null;
     assert.equal(calls.length,0);
+    legacyOrderId = null; assert.equal((await post()).status,400, 'require an existing order');
+    legacyOrderId = '321';
+    assert.equal((await post({billingOrder:'999'})).status,400, 'reject another order');
+    assert.equal((await post({billingOrder:true})).status,400);
     const results = await Promise.all([post(),post()]);
     assert.ok(results.some(r => r.status === 200)); assert.equal(calls.length,1);
-    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie',description:'Consultancy',labels:[100,99],primaryLabel:100,employee:456,priority:2,defaultWorkType:5,mainTask:{name:'Consultancy',assignedTo:{team:100,relation:456}} } });
+    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie',description:'Consultancy',labels:[100,99],primaryLabel:100,employee:456,priority:2,defaultWorkType:5,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100,relation:456}} } });
     assert.equal((await post()).body.alreadyCreated,true); assert.equal(calls.length,1);
     implementationId = 'uncertain'; fail = true;
     assert.equal((await post()).status,502);
@@ -117,5 +122,27 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     await db.query("update app_settings set payload=$2 where key=$1", ['implementation-ticket:uncertain', JSON.stringify({ status: 'pending', attemptedAt: new Date().toISOString() })]);
     assert.equal((await unlink('987')).status, 409, 'never clear a pending creation');
     assert.equal((await get()).body.pending, true);
+    implementationId = 'billing-options';
+    legacyOrderId = '321, 322';
+    assert.equal((await post()).status,400, 'never guess between multiple legacy orders');
+    let billingStatus = await get();
+    assert.deepEqual(billingStatus.body.orders.map(order => order.orderId), ['321','322']);
+    const batch = {status:'pending',orders:[{orderId:'700',reference:'Module'}]};
+    await db.query('insert into app_settings(key,payload) values ($1,$2)', ['deal-order:deal',JSON.stringify(batch)]);
+    assert.equal((await post({billingOrder:'700'})).status,400, 'block partial order batches');
+    assert.equal((await get()).body.orders.length,0);
+    batch.status='created';
+    await db.query('update app_settings set payload=$2 where key=$1',['deal-order:deal',JSON.stringify(batch)]);
+    assert.equal((await post({billingOrder:'321'})).status,400,'stored batch is authoritative');
+    assert.equal((await post()).status,200,'one completed batch order is selected automatically');
+    assert.equal(calls.at(-1).payload.billingOrder,700);
+    assert.equal((await get()).body.billingOrder,700);
+    implementationId='billing-multiple';
+    batch.orders.push({orderId:'701',reference:'Module 2'});
+    await db.query('update app_settings set payload=$2 where key=$1',['deal-order:deal',JSON.stringify(batch)]);
+    assert.equal((await post()).status,400);
+    assert.equal((await post({billingOrder:'701'})).status,200);
+    assert.equal(calls.at(-1).payload.billingOrder,701);
+    assert.equal(calls.at(-1).payload.contractOrder,undefined);
   } finally { await db.close(); }
 });

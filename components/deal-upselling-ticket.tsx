@@ -65,12 +65,12 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
     <p>Primair label: Consultancy · Labels: Fixed fee, Consultancy</p>
     <p>Relatie: {state?.relationId ?? "Nog niet gekoppeld"} · Standaard werktype: Interne werkzaamheden</p>
     <h3>Gemaakte kosten</h3>
-    {state?.ticketId ? <p>Ticket <strong>{state.ticketId}</strong> · Kosten order: <strong>{state.orderId}</strong></p> : <>
-      <label><span className="input-label">Kosten order</span><select className="input" value={orderId} onChange={event => setOrderId(event.target.value)} disabled={busy || !canManage || !state?.orders.length}>
+    {state?.ticketId ? <p>Ticket <strong>{state.ticketId}</strong> · Billing order (verkooporder): <strong>{state.orderId}</strong></p> : <>
+      <label><span className="input-label">Billing order (verkooporder)</span><select className="input" value={orderId} onChange={event => setOrderId(event.target.value)} disabled={busy || !canManage || !state?.orders.length}>
         <option value="">Selecteer de aangemaakte order</option>
         {state?.orders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}
       </select></label>
-      {state && !state.orders.length ? <p>Maak eerst de verkooporders hierboven aan. Daarna kun je de kostenorder aan dit ticket koppelen.</p> : null}
+      {state && !state.orders.length ? <p>Maak eerst de verkooporders hierboven aan. Daarna kun je de verkooporder aan dit ticket koppelen.</p> : null}
       {state?.pending ? <p>Een eerdere ticketaanmaak is nog niet bevestigd. Controleer Troublefree; opnieuw proberen kan na vijf minuten.</p> : null}
       {!accepted ? <p>De klant moet eerst akkoord geven voordat je het ticket kunt aanmaken.</p> : null}
       <button type="button" className="primary-button" disabled={!canManage || !accepted || !state?.relationId || !orderId || !state || busy} onClick={() => void createTicket()}>{busy ? "Aanmaken..." : state?.pending ? "Ticket opnieuw aanmaken" : "Implementatie ticket aanmaken"}</button>

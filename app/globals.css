@@ -8301,18 +8301,19 @@ html:is(
 .dashboard-section-content[hidden] { display: none; }
 
 .work-collapsible-group + .work-collapsible-group { border-top: 1px solid var(--line); }
-.work-group-toggle { display: flex; align-items: center; gap: 14px; width: 100%; padding: 18px 22px; border: 0; background: transparent; color: var(--text-strong); text-align: left; cursor: pointer; }
+.work-group-toggle { display: grid; grid-template-columns: minmax(0, 1fr) auto 22px; align-items: center; gap: 14px; width: 100%; padding: 18px 22px; border: 0; background: transparent; color: var(--text-strong); text-align: left; cursor: pointer; }
 .work-group-toggle:hover { background: var(--surface-subtle); }
 .work-group-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
-.work-group-indicator { width: 20px; font-size: 23px; flex-shrink: 0; }
+.work-group-indicator { width: 22px; font-size: 23px; text-align: center; grid-column: 3; }
 .work-group-title { flex: 1; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .work-group-title small, .work-group-count { color: var(--text-soft); font-size: 12px; }
 .work-group-controls { justify-content: flex-end; }
 .work-collapsible-group > [hidden] { display: none; }
 @media (max-width: 600px) {
-  .work-group-toggle { flex-wrap: wrap; padding: 15px; gap: 10px; }
-  .work-group-title { flex-basis: calc(100% - 35px); }
-  .work-group-count { margin-left: 30px; }
+  .work-group-toggle { grid-template-columns: minmax(0, 1fr) 22px; padding: 15px; gap: 10px; }
+  .work-group-title { grid-column: 1; grid-row: 1; }
+  .work-group-count { grid-column: 1; grid-row: 2; }
+  .work-group-indicator { grid-column: 2; grid-row: 1 / span 2; }
 }
 
 html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-app-theme="modern-tech"], [data-app-theme="warm-b2b"]) .deal-amount span {
@@ -8537,3 +8538,8 @@ html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-
 .deal-upselling-ticket h2, .deal-upselling-ticket h3, .deal-upselling-ticket p { margin: 0; }
 .deal-upselling-ticket label { display: grid; gap: 6px; max-width: 640px; }
 .deal-upselling-ticket button { justify-self: start; }
+
+/* Keep Assets collapse controls aligned with the right edge of each panel. */
+.assets-collapsible-panel > .top-row > div:first-child { width: 100%; min-width: 0; }
+.assets-collapsible-panel > .top-row > .icon-badge { display: none; }
+.assets-collapsible-panel .implementation-section-toggle > svg { flex-shrink: 0; }

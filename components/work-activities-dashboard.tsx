@@ -256,9 +256,9 @@ function WorkActivityGroup({ title, count, category, open, disabled, onToggle, c
 }) {
   return <div className="work-collapsible-group">
     <button type="button" className="work-group-toggle" aria-expanded={open} disabled={disabled} onClick={onToggle}>
-      <span className="work-group-indicator" aria-hidden="true">{open ? "−" : "+"}</span>
       <span className="work-group-title"><strong>{title}</strong><small>{category}</small></span>
       <span className="work-group-count">{count} {count === 1 ? "werkzaamheid" : "werkzaamheden"}</span>
+      <span className="work-group-indicator" aria-hidden="true">{open ? "−" : "+"}</span>
     </button>
     <div hidden={!open}>{children}</div>
   </div>;
@@ -588,9 +588,9 @@ export default function WorkActivitiesDashboard() {
         <section className="card work-activities-section">
           <h2 className="work-category-heading">
             <button type="button" className="work-group-toggle" disabled={!preferencesLoaded || preferencesBusy} aria-expanded={openGroups.includes("category:tasks")} aria-controls="work-category-tasks" onClick={() => toggleGroup("category:tasks")}>
-              <span className="work-group-indicator" aria-hidden="true">{openGroups.includes("category:tasks") ? "−" : "+"}</span>
               <span className="work-group-title"><strong>Taken</strong><small>Planning</small></span>
               <span className="work-group-count">{draftConfig.implementationTasks.length} onderdelen</span>
+              <span className="work-group-indicator" aria-hidden="true">{openGroups.includes("category:tasks") ? "−" : "+"}</span>
             </button>
           </h2>
           <div id="work-category-tasks" className="work-category-content" hidden={!openGroups.includes("category:tasks")}>
@@ -682,9 +682,9 @@ export default function WorkActivitiesDashboard() {
         <section className="card work-activities-section">
           <h2 className="work-category-heading">
             <button type="button" className="work-group-toggle" disabled={!preferencesLoaded || preferencesBusy} aria-expanded={openGroups.includes("category:expansions")} aria-controls="work-category-expansions" onClick={() => toggleGroup("category:expansions")}>
-              <span className="work-group-indicator" aria-hidden="true">{openGroups.includes("category:expansions") ? "−" : "+"}</span>
               <span className="work-group-title"><strong>Modules en koppelingen</strong><small>Uitbreidingen</small></span>
               <span className="work-group-count">{draftConfig.expansionWorkItems.length + draftConfig.modules.length} onderdelen</span>
+              <span className="work-group-indicator" aria-hidden="true">{openGroups.includes("category:expansions") ? "−" : "+"}</span>
             </button>
           </h2>
           <div id="work-category-expansions" className="work-category-content" hidden={!openGroups.includes("category:expansions")}>

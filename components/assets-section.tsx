@@ -60,7 +60,7 @@ export default function AssetsSection({ children, preference, title, header, ena
 
   if (!enabled) return <section className="card panel">{header(title)}{children}</section>;
 
-  return <section className="card panel">
+  return <section className="card panel assets-collapsible-panel">
     {header(
       <button type="button" className="implementation-section-toggle" aria-expanded={open}
         aria-controls={contentId} disabled={!loaded || busy} onClick={() => void toggle()}>

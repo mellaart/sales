@@ -7,10 +7,10 @@ const { PGlite } = require('@electric-sql/pglite');
 test('implementation tickets use server-side IDs, permissions and durable duplicate protection', async () => {
   const db = new PGlite();
   try {
-    await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table deals(id text primary key,smart_trade_relation_id bigint); insert into deals values ('deal',123); create table profiles(id text primary key,employee_relation_id bigint); insert into profiles values ('consultant',456)");
+    await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table deals(id text primary key,smart_trade_relation_id bigint); insert into deals values ('deal',123)");
     let actor = { ok: true, user: { id: 'admin', email: 'admin@example.test' }, profile: { employee_relation_id: 21 } };
     let implementationId = 'impl';
-    let assignedConsultantId = 'consultant';
+    let assignedConsultantId = null;
     let legacyOrderId = '321';
     let calls = [];
     let fail = false;
@@ -37,14 +37,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     actor.ok = false; assert.equal((await post()).status,401); actor.ok = true;
     actor.user.email = 'other@example.test'; assert.equal((await post()).status,403); actor.user.email = 'admin@example.test';
     implementationId = null; assert.equal((await post()).status,404); implementationId = 'impl';
-    assignedConsultantId = null; assert.equal((await post()).status,400);
-    assignedConsultantId = 'missing'; assert.equal((await post()).status,400);
-    assignedConsultantId = 'consultant';
-    await db.exec("update profiles set employee_relation_id = null"); assert.equal((await post()).status,400);
-    await db.exec("update profiles set employee_relation_id = 0"); assert.equal((await post()).status,400);
-    await db.exec("update profiles set employee_relation_id = 456");
-    // The logged-in administrator's employee ID must not be used.
-    actor.profile.employee_relation_id = null;
+    // No consultant or employee profile is needed to create the ticket.
     assert.equal(calls.length,0);
     legacyOrderId = null; assert.equal((await post()).status,400, 'require an existing order');
     legacyOrderId = '321';
@@ -52,8 +45,9 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal((await post({billingOrder:true})).status,400);
     const results = await Promise.all([post(),post()]);
     assert.ok(results.some(r => r.status === 200)); assert.equal(calls.length,1);
-    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie',description:'Consultancy',labels:[100,99],primaryLabel:100,employee:456,priority:2,defaultWorkType:5,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100,relation:456}} } });
+    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie',description:'Consultancy',labels:[100,99],primaryLabel:100,priority:2,defaultWorkType:5,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100}} } });
     assert.equal((await post()).body.alreadyCreated,true); assert.equal(calls.length,1);
+    assignedConsultantId = 'consultant'; // A configured consultant must also remain unassigned in Troublefree.
     implementationId = 'uncertain'; fail = true;
     assert.equal((await post()).status,502);
     assert.equal((await post()).status,409); assert.equal(calls.length,2);
@@ -144,5 +138,9 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal((await post({billingOrder:'701'})).status,200);
     assert.equal(calls.at(-1).payload.billingOrder,701);
     assert.equal(calls.at(-1).payload.contractOrder,undefined);
+    for (const call of calls) {
+      assert.equal(Object.hasOwn(call.payload, 'employee'), false);
+      assert.deepEqual(call.payload.mainTask.assignedTo, {team:100});
+    }
   } finally { await db.close(); }
 });

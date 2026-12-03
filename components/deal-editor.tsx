@@ -2802,7 +2802,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                 <div className="implementation-communication-copy">
                   <span>Implementatie ticket</span>
                   <strong>{implementationTicketId ? `Ticket ${implementationTicketId}` : "Consultancy"}</strong>
-                  <p>Maak het ticket aan voor de toegewezen implementatieconsultant en team Smart Trade Consultancy.</p>
+                  <p>Maak het ticket aan voor team Smart Trade Consultancy. Selecteer de medewerker daarna in Troublefree.</p>
                   {implementationTicketId ? <div>
                     <p>{ticketHours ? `Gewerkt: ${ticketHours.workedHours.toLocaleString("nl-NL", { maximumFractionDigits: 2 })} uur · ${ticketHours.workedDays.toLocaleString("nl-NL", { maximumFractionDigits: 2 })} dagen (${ticketHours.hoursPerDay} uur per dag, inclusief subtickets)` : ticketHoursError || "Gewerkte uren laden..."}</p>
                     <button type="button" className="secondary-button" onClick={() => setTicketHoursRefresh(value => value + 1)}>Uren vernieuwen</button>

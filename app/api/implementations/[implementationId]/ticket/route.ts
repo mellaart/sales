@@ -14,7 +14,7 @@ const positiveId = (value: unknown) => {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
-type TicketImplementation = { id: string; deal_id: string; assigned_consultant_id?: string | null; smart_trade_order_id?: string | null; smart_trade_order_pending_at?: string | null };
+type TicketImplementation = { id: string; deal_id: string; smart_trade_order_id?: string | null; smart_trade_order_pending_at?: string | null };
 async function billingOrders(implementation: TicketImplementation) {
   const { rows } = await query<{ payload: { status?: string; orders?: Array<{ orderId: string; reference: string }>; orderId?: string } }>("select payload from public.app_settings where key=$1", [`deal-order:${implementation.deal_id}`]);
   const batch = rows[0]?.payload;
@@ -30,7 +30,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     if (!isProtectedAdminEmail(actor.user.email)) return json({ error: "Je hebt geen rechten om het implementatieticket aan te maken." }, 403);
     const { implementationId } = await context.params;
     const access = await executeLocalTableQuery({
-      table: "implementations", action: "select", select: "id,deal_id,assigned_consultant_id,smart_trade_order_id,smart_trade_order_pending_at",
+      table: "implementations", action: "select", select: "id,deal_id,smart_trade_order_id,smart_trade_order_pending_at",
       filters: [{ column: "id", op: "eq", value: implementationId }], maybeSingle: true,
     }, { user: actor.user, profile: actor.profile });
     const implementation = access.data as TicketImplementation | null;
@@ -49,13 +49,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     }
     const { rows } = await query<{ smart_trade_relation_id: number | null }>("select smart_trade_relation_id from public.deals where id = $1", [implementation.deal_id]);
     const relation = positiveId(rows[0]?.smart_trade_relation_id);
-    if (!implementation.assigned_consultant_id) return json({ error: "Wijs eerst een implementatieconsultant toe voordat je het ticket aanmaakt." }, 400);
-    const consultant = await query<{ employee_relation_id: number | null }>(
-      "select employee_relation_id from public.profiles where id = $1", [implementation.assigned_consultant_id],
-    );
-    const employee = positiveId(consultant.rows[0]?.employee_relation_id);
     if (!relation) return json({ error: "Het relatienummer ontbreekt. Koppel eerst de klantrelatie aan deze deal." }, 400);
-    if (!employee) return json({ error: "Vul op de Admin-pagina het medewerker relatie-ID van de toegewezen implementatieconsultant in." }, 400);
     const orders = await billingOrders(implementation);
     const selected = input?.billingOrder ?? (orders.length === 1 ? orders[0].orderId : null);
     const billingOrder = (typeof selected === "number" || typeof selected === "string" && /^[1-9][0-9]*$/.test(selected)) ? positiveId(selected) : null;
@@ -70,7 +64,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     if (!claim.rows.length) return json({ error: "Dit implementatieticket wordt al aangemaakt. Probeer de status later opnieuw te controleren." }, 409);
     // Retain the claim on network errors or ambiguous replies: a retry must not create a duplicate.
     const response = await fetchWithSmartTradeTimeout("https://my.troublefree.nl/v3/api/ticketing/tickets", headers, "live", {
-      method: "POST", body: JSON.stringify({ relation, name: "Implementatie", description: "Consultancy", labels: [100, 99], primaryLabel: 100, employee, priority: 2, defaultWorkType: 5, billingOrder, mainTask: { name: "Consultancy", assignedTo: { team: 100, relation: employee } } }),
+      method: "POST", body: JSON.stringify({ relation, name: "Implementatie", description: "Consultancy", labels: [100, 99], primaryLabel: 100, priority: 2, defaultWorkType: 5, billingOrder, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) {

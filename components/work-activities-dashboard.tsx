@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   ChevronDown,
@@ -251,11 +251,11 @@ function DescriptionEditor({ label, value, disabled, onChange }: DescriptionEdit
   );
 }
 
-function WorkActivityGroup({ title, count, category, open, onToggle, children }: {
-  title: string; count: number; category: string; open: boolean; onToggle: () => void; children: ReactNode;
+function WorkActivityGroup({ title, count, category, open, disabled, onToggle, children }: {
+  title: string; count: number; category: string; open: boolean; disabled: boolean; onToggle: () => void; children: ReactNode;
 }) {
   return <div className="work-collapsible-group">
-    <button type="button" className="work-group-toggle" aria-expanded={open} onClick={onToggle}>
+    <button type="button" className="work-group-toggle" aria-expanded={open} disabled={disabled} onClick={onToggle}>
       <span className="work-group-indicator" aria-hidden="true">{open ? "−" : "+"}</span>
       <span className="work-group-title"><strong>{title}</strong><small>{category}</small></span>
       <span className="work-group-count">{count} {count === 1 ? "werkzaamheid" : "werkzaamheden"}</span>
@@ -265,7 +265,7 @@ function WorkActivityGroup({ title, count, category, open, onToggle, children }:
 }
 
 export default function WorkActivitiesDashboard() {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const router = useRouter();
   const supabase = getSupabaseClient();
   const { pricingConfig, refreshPricingConfig } = usePricingConfig();
@@ -277,7 +277,50 @@ export default function WorkActivitiesDashboard() {
   const [status, setStatus] = useState("");
   const [openGroups, setOpenGroups] = useState<string[]>([]);
   const [hoursPerDay, setHoursPerDay] = useState<number | null>(null);
-  const toggleGroup = (key: string) => setOpenGroups(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key]);
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const [preferencesBusy, setPreferencesBusy] = useState(false);
+  const preferenceLock = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setOpenGroups([]);
+    setPreferencesLoaded(false);
+    if (!user?.id) return () => controller.abort();
+    void (async () => {
+      try {
+        const response = await fetch("/api/me/work-activities-preferences", { cache: "no-store", signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Weergavevoorkeur laden mislukt.");
+        if (!controller.signal.aborted) {
+          setOpenGroups(Object.keys(data.groups).filter(key => data.groups[key] === true));
+          setPreferencesLoaded(true);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : "Weergavevoorkeur laden mislukt. Vernieuw de pagina.");
+      }
+    })();
+    return () => controller.abort();
+  }, [user?.id]);
+
+  async function saveGroupPreferences(groups: Record<string, boolean>) {
+    if (!preferencesLoaded || preferenceLock.current) return;
+    preferenceLock.current = true;
+    setPreferencesBusy(true);
+    try {
+      const response = await fetch("/api/me/work-activities-preferences", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ groups }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Weergavevoorkeur opslaan mislukt.");
+      setOpenGroups(current => [...new Set([...current.filter(key => groups[key] !== false), ...Object.keys(groups).filter(key => groups[key])])]);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Weergavevoorkeur opslaan mislukt. Probeer opnieuw.");
+    } finally {
+      preferenceLock.current = false;
+      setPreferencesBusy(false);
+    }
+  }
+  const toggleGroup = (key: string) => { void saveGroupPreferences({ [key]: !openGroups.includes(key) }); };
 
   const canView = canAccessTab(role, "workActivities", roleTabAccess);
   const canEdit = canWriteTab(role, "workActivities", roleTabAccess);
@@ -335,7 +378,7 @@ export default function WorkActivitiesDashboard() {
 
   function addImplementationTask() {
     const key = createImplementationTaskKey();
-    setOpenGroups(current => [...current, "category:tasks", `task:${key}`]);
+    void saveGroupPreferences({ "category:tasks": true, [`task:${key}`]: true });
     setDraftConfig((current) => ({
       ...current,
       implementationTasks: [
@@ -544,7 +587,7 @@ export default function WorkActivitiesDashboard() {
 
         <section className="card work-activities-section">
           <h2 className="work-category-heading">
-            <button type="button" className="work-group-toggle" aria-expanded={openGroups.includes("category:tasks")} aria-controls="work-category-tasks" onClick={() => toggleGroup("category:tasks")}>
+            <button type="button" className="work-group-toggle" disabled={!preferencesLoaded || preferencesBusy} aria-expanded={openGroups.includes("category:tasks")} aria-controls="work-category-tasks" onClick={() => toggleGroup("category:tasks")}>
               <span className="work-group-indicator" aria-hidden="true">{openGroups.includes("category:tasks") ? "−" : "+"}</span>
               <span className="work-group-title"><strong>Taken</strong><small>Planning</small></span>
               <span className="work-group-count">{draftConfig.implementationTasks.length} onderdelen</span>
@@ -553,7 +596,7 @@ export default function WorkActivitiesDashboard() {
           <div id="work-category-tasks" className="work-category-content" hidden={!openGroups.includes("category:tasks")}>
           <div className="work-activity-groups">
             {draftConfig.implementationTasks.length > 0 ? draftConfig.implementationTasks.map((task, index) => (
-              <WorkActivityGroup key={task.key} title={task.name || `Groep ${index + 1}`} count={task.workItems.filter(item => item.label.trim()).length} category="Taakgroep" open={openGroups.includes(`task:${task.key}`)} onToggle={() => toggleGroup(`task:${task.key}`)}>
+              <WorkActivityGroup disabled={!preferencesLoaded || preferencesBusy} key={task.key} title={task.name || `Groep ${index + 1}`} count={task.workItems.filter(item => item.label.trim()).length} category="Taakgroep" open={openGroups.includes(`task:${task.key}`)} onToggle={() => toggleGroup(`task:${task.key}`)}>
 <article className="work-activity-group work-task-group">
                 <div className="work-task-group-meta">
                   <label className="work-task-name">
@@ -627,7 +670,7 @@ export default function WorkActivitiesDashboard() {
             <button
               type="button"
               className="secondary-button work-line-add"
-              disabled={!canEdit || saving}
+              disabled={!canEdit || saving || !preferencesLoaded || preferencesBusy}
               onClick={addImplementationTask}
             >
               <Plus size={16} /> Groep toevoegen
@@ -638,7 +681,7 @@ export default function WorkActivitiesDashboard() {
 
         <section className="card work-activities-section">
           <h2 className="work-category-heading">
-            <button type="button" className="work-group-toggle" aria-expanded={openGroups.includes("category:expansions")} aria-controls="work-category-expansions" onClick={() => toggleGroup("category:expansions")}>
+            <button type="button" className="work-group-toggle" disabled={!preferencesLoaded || preferencesBusy} aria-expanded={openGroups.includes("category:expansions")} aria-controls="work-category-expansions" onClick={() => toggleGroup("category:expansions")}>
               <span className="work-group-indicator" aria-hidden="true">{openGroups.includes("category:expansions") ? "−" : "+"}</span>
               <span className="work-group-title"><strong>Modules en koppelingen</strong><small>Uitbreidingen</small></span>
               <span className="work-group-count">{draftConfig.expansionWorkItems.length + draftConfig.modules.length} onderdelen</span>
@@ -647,7 +690,7 @@ export default function WorkActivitiesDashboard() {
           <div id="work-category-expansions" className="work-category-content" hidden={!openGroups.includes("category:expansions")}>
           <div className="work-activity-groups">
             {draftConfig.expansionWorkItems.map((item) => (
-              <WorkActivityGroup key={item.key} title={item.name} count={item.workItems.filter(line => line.trim()).length} category="Koppeling of uitbreiding" open={openGroups.includes(`expansion:${item.key}`)} onToggle={() => toggleGroup(`expansion:${item.key}`)}>
+              <WorkActivityGroup disabled={!preferencesLoaded || preferencesBusy} key={item.key} title={item.name} count={item.workItems.filter(line => line.trim()).length} category="Koppeling of uitbreiding" open={openGroups.includes(`expansion:${item.key}`)} onToggle={() => toggleGroup(`expansion:${item.key}`)}>
 <article className="work-activity-group">
                 <div className="work-activity-label"><strong>{item.name}</strong><span>Koppeling of uitbreiding</span></div>
                 <div className="work-activity-content">
@@ -684,7 +727,7 @@ export default function WorkActivitiesDashboard() {
               </WorkActivityGroup>
             ))}
             {draftConfig.modules.map((item) => (
-              <WorkActivityGroup key={item.key} title={item.name} count={(item.workItems ?? []).filter(line => line.trim()).length} category="Smart Trade-module" open={openGroups.includes(`module:${item.key}`)} onToggle={() => toggleGroup(`module:${item.key}`)}>
+              <WorkActivityGroup disabled={!preferencesLoaded || preferencesBusy} key={item.key} title={item.name} count={(item.workItems ?? []).filter(line => line.trim()).length} category="Smart Trade-module" open={openGroups.includes(`module:${item.key}`)} onToggle={() => toggleGroup(`module:${item.key}`)}>
 <article className="work-activity-group">
                 <div className="work-activity-label"><strong>{item.name}</strong><span>Smart Trade-module</span></div>
                 <div className="work-activity-content">

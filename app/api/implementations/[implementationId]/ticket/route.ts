@@ -64,7 +64,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     if (!claim.rows.length) return json({ error: "Dit implementatieticket wordt al aangemaakt. Probeer de status later opnieuw te controleren." }, 409);
     // Retain the claim on network errors or ambiguous replies: a retry must not create a duplicate.
     const response = await fetchWithSmartTradeTimeout("https://my.troublefree.nl/v3/api/ticketing/tickets", headers, "live", {
-      method: "POST", body: JSON.stringify({ relation, name: "Implementatie", description: "Consultancy", labels: [100, 99], primaryLabel: 100, priority: 2, defaultWorkType: 5, billingOrder, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
+      method: "POST", body: JSON.stringify({ relation, name: "Implementatie", description: "Consultancy", labels: [100, 99], primaryLabel: 100, priority: 2, defaultWorkType: 17, billingOrder, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) {

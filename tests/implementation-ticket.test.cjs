@@ -45,7 +45,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal((await post({billingOrder:true})).status,400);
     const results = await Promise.all([post(),post()]);
     assert.ok(results.some(r => r.status === 200)); assert.equal(calls.length,1);
-    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie',description:'Consultancy',labels:[100,99],primaryLabel:100,priority:2,defaultWorkType:5,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100}} } });
+    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie',description:'Consultancy',labels:[100,99],primaryLabel:100,priority:2,defaultWorkType:17,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100}} } });
     assert.equal((await post()).body.alreadyCreated,true); assert.equal(calls.length,1);
     assignedConsultantId = 'consultant'; // A configured consultant must also remain unassigned in Troublefree.
     implementationId = 'uncertain'; fail = true;

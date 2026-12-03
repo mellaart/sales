@@ -63,7 +63,7 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
     <h2>Implementatie ticket</h2>
     <p>Naam: <strong>Implementatie</strong> · Prioriteit: <strong>2 - Middel</strong></p>
     <p>Primair label: Consultancy · Labels: Fixed fee, Consultancy</p>
-    <p>Relatie: {state?.relationId ?? "Nog niet gekoppeld"} · Standaard werktype: Interne werkzaamheden</p>
+    <p>Relatie: {state?.relationId ?? "Nog niet gekoppeld"} · Standaard werktype: Orderbasis</p>
     <h3>Gemaakte kosten</h3>
     {state?.ticketId ? <p>Ticket <strong>{state.ticketId}</strong> · Billing order (verkooporder): <strong>{state.orderId}</strong></p> : <>
       <label><span className="input-label">Billing order (verkooporder)</span><select className="input" value={orderId} onChange={event => setOrderId(event.target.value)} disabled={busy || !canManage || !state?.orders.length}>

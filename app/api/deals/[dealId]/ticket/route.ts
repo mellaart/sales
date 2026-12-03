@@ -59,7 +59,7 @@ export async function POST(request: Request, context: Context) {
     if (!claim.rows.length) return json({ error: "Dit ticket wordt al aangemaakt. Vernieuw de status." }, 409);
     // IDs verified against the live Troublefree label and work-type configuration.
     const response = await fetchWithSmartTradeTimeout("https://my.troublefree.nl/v3/api/ticketing/tickets", headers, "live", {
-      method: "POST", body: JSON.stringify({ name: "Implementatie", description: "Consultancy", priority: 2, primaryLabel: 100, labels: [99, 100], relation, defaultWorkType: 5, billingOrder: orderId, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
+      method: "POST", body: JSON.stringify({ name: "Implementatie", description: "Consultancy", priority: 2, primaryLabel: 100, labels: [99, 100], relation, defaultWorkType: 17, billingOrder: orderId, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
     });
     const body = await response.json().catch(() => null);
     if (!response.ok) {

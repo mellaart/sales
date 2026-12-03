@@ -51,7 +51,7 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     assert.equal(calls.length, 0);
     const results = await Promise.all([post(), post()]);
     assert.ok(results.some(result => result.status === 201)); assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0], { name: 'Implementatie', description: 'Consultancy', priority: 2, primaryLabel: 100, labels: [99,100], relation: 123, defaultWorkType: 5, billingOrder: 456, mainTask: { name: 'Consultancy', assignedTo: { team: 100 } } });
+    assert.deepEqual(calls[0], { name: 'Implementatie', description: 'Consultancy', priority: 2, primaryLabel: 100, labels: [99,100], relation: 123, defaultWorkType: 17, billingOrder: 456, mainTask: { name: 'Consultancy', assignedTo: { team: 100 } } });
     assert.equal((await get()).body.ticketId, '987'); assert.equal((await get()).body.orderId, '456');
     assert.equal((await post()).body.alreadyCreated, true); assert.equal(calls.length, 1);
     await db.exec("delete from app_settings where key='deal-ticket:deal'");

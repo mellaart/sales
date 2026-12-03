@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Boxes, Building2, ChevronRight, FileText, Hash, Mail, MapPin, Search, Sparkles, UserRound } from "lucide-react";
 import { getPackageAdministrationNames, getAdministrationAssets } from "@/lib/asset-administrations";
+import AssetsSection from "@/components/assets-section";
 import { NumberStepper } from "@/components/number-stepper";
 import { useAuth } from "@/components/auth-provider";
 import { usePricingConfig } from "@/components/pricing-provider";
@@ -1682,15 +1683,14 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
           )}
         </section>
 
-        <section className="card panel">
-          <div className="top-row">
+        <AssetsSection key={`assets:extraUsers:${user?.id}`} preference="extraUsers" title="Extra gebruikers" enabled={!pinQuote} header={(toggle) => (<div className="top-row">
             <div>
               <div className="eyebrow">Stap 3</div>
-              <h2 className="headline">Upsell-signalen</h2>
+              <h2 className="headline">{toggle}</h2>
               <p className="subtext">Maak eenvoudige voorstellen op basis van het pakket, bestaande gebruikers en support in de assets.</p>
             </div>
             <div className="icon-badge"><Sparkles size={26} /></div>
-          </div>
+          </div>)}>
 
           {!selectedRelation ? (
             <div className="empty-state">Kies eerst een relatie om een voorstel te maken.</div>
@@ -1791,17 +1791,16 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               ) : null}
             </div>
           )}
-        </section>
+        </AssetsSection>
 
-        <section className="card panel">
-          <div className="top-row">
+        <AssetsSection key={`assets:modules:${user?.id}`} preference="modules" title="Modules" enabled={!pinQuote} header={(toggle) => (<div className="top-row">
             <div>
               <div className="eyebrow">Stap 4</div>
-              <h2 className="headline">Modules</h2>
+              <h2 className="headline">{toggle}</h2>
               <p className="subtext">Selecteer de gewenste module-eindstand. De offerte bepaalt daarna of het huidige pakket blijft passen.</p>
             </div>
             <div className="icon-badge"><Boxes size={26} /></div>
-          </div>
+          </div>)}>
 
           {!selectedRelation ? (
             <div className="empty-state">Kies eerst een relatie om modules te adviseren.</div>
@@ -1918,17 +1917,16 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </div>
             </div>
           )}
-        </section>
+        </AssetsSection>
 
-        <section className="card panel">
-          <div className="top-row">
+        <AssetsSection key={`assets:customerPortal:${user?.id}`} preference="customerPortal" title="Klantenportaal" enabled={!pinQuote} header={(toggle) => (<div className="top-row">
             <div>
               <div className="eyebrow">Stap 5</div>
-              <h2 className="headline">Klantenportaal</h2>
+              <h2 className="headline">{toggle}</h2>
               <p className="subtext">Selecteer de gewenste klantenportaal-onderdelen voor de offerte.</p>
             </div>
             <div className="icon-badge"><Boxes size={26} /></div>
-          </div>
+          </div>)}>
 
           {!selectedRelation ? (
             <div className="empty-state">Kies eerst een relatie om een klantenportaal-offerte te maken.</div>
@@ -1971,10 +1969,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </div>
             </div>
           )}
-        </section>
+        </AssetsSection>
 
-        <section className="card panel">
-          <div className="top-row"><div><div className="eyebrow">Stap 6</div><h2 className="headline">Smart Connect</h2><p className="subtext">Het aantal connecties wordt uit de Smart Connect tekst gehaald. Offerte-aantal start op 0.</p></div><div className="icon-badge"><Boxes size={26} /></div></div>
+        <AssetsSection key={`assets:smartConnect:${user?.id}`} preference="smartConnect" title="Smart Connect" enabled={!pinQuote} header={(toggle) => (<div className="top-row"><div><div className="eyebrow">Stap 6</div><h2 className="headline">{toggle}</h2><p className="subtext">Het aantal connecties wordt uit de Smart Connect tekst gehaald. Offerte-aantal start op 0.</p></div><div className="icon-badge"><Boxes size={26} /></div></div>)}>
           {!selectedRelation ? <div className="empty-state">Kies eerst een relatie om een Smart Connect-offerte te maken.</div> : (
             <div className={styles.upsellPanel}>
               <div className={styles.upsellSummary}><div><div className={styles.assetTitle}>Smart Connect offerte</div><div className={styles.assetMeta}>{selectedPackageName ? `Pakket: Smart Trade ${selectedPackageName}` : "Geen Smart Trade pakket gevonden"}</div></div><StatusPill tone={existingSmartConnectTotal > 0 ? "success" : "warning"}>{existingSmartConnectTotal > 0 ? `${formatConnectionCount(existingSmartConnectTotal)} huidig` : "geen huidige connecties"}</StatusPill></div>
@@ -1986,12 +1983,11 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               <div className={styles.quoteTotal}><span>Smart Connect offerte</span><strong>{euro.format(smartConnectPricing.monthlyTotal)} p/m</strong></div>
             </div>
           )}
-        </section>
+        </AssetsSection>
 
         </> : null}
 
-        {pinQuote ? (selectedRelation ? <WorldlineQuoteFields value={worldlineQuote} onChange={setWorldlineQuote} /> : <section className="card panel"><div className="empty-state">Kies eerst een relatie om de Worldline-offerte samen te stellen.</div></section>) : <section className="card panel">
-          <div className="top-row"><div><div className="eyebrow">{pinQuote ? "Offerte" : "Stap 7"}</div><h2 className="headline">Servicekosten</h2><p className="subtext">CCV en Worldline worden herkend op assetclass. Offerte-aantallen starten op 0.</p></div><div className="icon-badge"><Boxes size={26} /></div></div>
+        {pinQuote ? (selectedRelation ? <WorldlineQuoteFields value={worldlineQuote} onChange={setWorldlineQuote} /> : <section className="card panel"><div className="empty-state">Kies eerst een relatie om de Worldline-offerte samen te stellen.</div></section>) : <AssetsSection key={`assets:serviceCosts:${user?.id}`} preference="serviceCosts" title="Servicekosten" enabled={!pinQuote} header={(toggle) => (<div className="top-row"><div><div className="eyebrow">{pinQuote ? "Offerte" : "Stap 7"}</div><h2 className="headline">{toggle}</h2><p className="subtext">CCV en Worldline worden herkend op assetclass. Offerte-aantallen starten op 0.</p></div><div className="icon-badge"><Boxes size={26} /></div></div>)}>
           {!selectedRelation ? <div className="empty-state">Kies eerst een relatie om servicekosten te bekijken.</div> : (
             <div className={styles.upsellPanel}>
               <div className={styles.upsellSummary}><div><div className={styles.assetTitle}>Servicekosten offerte</div><div className={styles.assetMeta}>{serviceCostPriceLabel}</div></div><StatusPill tone={existingServiceCostTotal > 0 ? "success" : "warning"}>{existingServiceCostTotal > 0 ? `${existingServiceCostTotal} huidig` : "geen huidige servicekosten"}</StatusPill></div>
@@ -2002,11 +1998,10 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               <div className={styles.quoteTotal}><span>Servicekosten offerte per jaar</span><strong>{euro.format(serviceCostAnnualTotal)} p/j</strong></div>
             </div>
           )}
-        </section>}
+        </AssetsSection>}
 
         {!pinQuote ? <>
-        <section className="card panel">
-          <div className="top-row"><div><div className="eyebrow">Stap 8</div><h2 className="headline">Extra administratie</h2><p className="subtext">Bij support voegen we automatisch één gebruikerssupportcontract per extra administratie toe.</p></div><div className="icon-badge"><Building2 size={26} /></div></div>
+        <AssetsSection key={`assets:extraAdministration:${user?.id}`} preference="extraAdministration" title="Extra administratie" enabled={!pinQuote} header={(toggle) => (<div className="top-row"><div><div className="eyebrow">Stap 8</div><h2 className="headline">{toggle}</h2><p className="subtext">Bij support voegen we automatisch één gebruikerssupportcontract per extra administratie toe.</p></div><div className="icon-badge"><Building2 size={26} /></div></div>)}>
           {!selectedRelation || !offerPackage ? <div className="empty-state">Kies eerst een relatie met een Smart Trade pakket.</div> : (
             <div className={styles.upsellPanel}>
               <div className={styles.assetTitle}>Smart Trade {offerPackage.name} extra administratie</div>
@@ -2019,9 +2014,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </> : null}
             </div>
           )}
-        </section>
-        <section className="card panel">
-          <div className="top-row"><div><div className="eyebrow">Stap 9</div><h2 className="headline">Inkijk administratie</h2><p className="subtext">Zet de huidige administratie om naar een inkijk administratie. Het pakket blijft hetzelfde. De maandprijs is gelijk aan één extra gebruiker, zonder support.</p></div><div className="icon-badge"><Building2 size={26} /></div></div>
+        </AssetsSection>
+        <AssetsSection key={`assets:inspectionAdministration:${user?.id}`} preference="inspectionAdministration" title="Inkijk administratie" enabled={!pinQuote} header={(toggle) => (<div className="top-row"><div><div className="eyebrow">Stap 9</div><h2 className="headline">{toggle}</h2><p className="subtext">Zet de huidige administratie om naar een inkijk administratie. Het pakket blijft hetzelfde. De maandprijs is gelijk aan één extra gebruiker, zonder support.</p></div><div className="icon-badge"><Building2 size={26} /></div></div>)}>
           {!selectedRelation || !selectedPackage ? <div className="empty-state">Kies eerst een relatie met een Smart Trade pakket.</div> : (
             <div className={styles.upsellPanel}>
               <div className={styles.assetTitle}>Smart Trade {selectedPackage.name} inkijk administratie</div>
@@ -2036,16 +2030,15 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </> : null}
             </div>
           )}
-        </section>
-        <section className="card panel">
-          <div className="top-row">
+        </AssetsSection>
+        <AssetsSection key={`assets:miscellaneous:${user?.id}`} preference="miscellaneous" title="Diversen" enabled={!pinQuote} header={(toggle) => (<div className="top-row">
             <div>
               <div className="eyebrow">Offerte</div>
-              <h2 className="headline">Diversen</h2>
+              <h2 className="headline">{toggle}</h2>
               <p className="subtext">Voeg een losse eenmalige kostenpost toe, bijvoorbeeld ontwikkelkosten of maatwerk.</p>
             </div>
             <div className="icon-badge"><FileText size={26} /></div>
-          </div>
+          </div>)}>
 
           {!selectedRelation ? (
             <div className="empty-state">Kies eerst een relatie om een losse kostenpost aan de offerte toe te voegen.</div>
@@ -2094,19 +2087,18 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </div>
             </div>
           )}
-        </section>
+        </AssetsSection>
 
-        <section className="card panel">
-          <div className="top-row">
+        <AssetsSection key={`assets:priceComparison:${user?.id}`} preference="priceComparison" title="Complete prijsvergelijking" enabled={!pinQuote} header={(toggle) => (<div className="top-row">
             <div>
               <div className="eyebrow">Offerte</div>
-              <h2 className="headline">Complete prijsvergelijking</h2>
+              <h2 className="headline">{toggle}</h2>
               <p className="subtext">{relationCurrentPrices.source === "contracts"
                 ? "Huidige prijzen uit de actieve contractregels van alle administraties, inclusief prijsafspraken en kortingen. De gekozen uitbreidingen worden één keer toegevoegd."
                 : "Schatting volgens de standaardprijslijst voor alle administraties: contractprijzen ontbreken of zijn onvolledig. De gekozen uitbreidingen worden één keer toegevoegd."}</p>
             </div>
             <div className="icon-badge"><FileText size={26} /></div>
-          </div>
+          </div>)}>
 
           {!selectedRelation || !selectedPackage ? (
             <div className="empty-state">Kies eerst een relatie met een Smart Trade pakket.</div>
@@ -2150,17 +2142,16 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </div>
             </div>
           )}
-        </section>
+        </AssetsSection>
 
-        <section className="card panel">
-          <div className="top-row">
+        <AssetsSection key={`assets:implementationTravel:${user?.id}`} preference="implementationTravel" title="Implementatie en reiskosten" enabled={!pinQuote} header={(toggle) => (<div className="top-row">
             <div>
               <div className="eyebrow">Offerte</div>
-              <h2 className="headline">Implementatie en reiskosten</h2>
+              <h2 className="headline">{toggle}</h2>
               <p className="subtext">Bereken de reiskosten voor de implementatie op basis van de eerste twee cijfers van de postcode.</p>
             </div>
             <div className="icon-badge"><MapPin size={26} /></div>
-          </div>
+          </div>)}>
 
           {!selectedRelation ? (
             <div className="empty-state">Kies eerst een relatie om reiskosten te berekenen.</div>
@@ -2242,7 +2233,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </div>
             </>
           )}
-        </section>
+        </AssetsSection>
 
         </> : null}
 

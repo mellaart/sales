@@ -3,7 +3,8 @@ import {
   getSmartTradePullConfig,
   getSmartTradePullHeaders,
 } from "@/lib/smart-trade-pull-test";
-import type { CustomerIntakeData } from "@/lib/customer-intake";
+import type { CustomerIntakeData, CustomerDirectDebitMandateEvidence } from "@/lib/customer-intake";
+import { isValidIban, normalizeIban } from "@/lib/iban";
 
 const NEW_CUSTOMER_DEFAULTS = {
   group: 7,
@@ -226,7 +227,8 @@ function addressRoleMatches(
 ) {
   if (!addressMatches(record, payload)) return false;
   return role === "delivery"
-    ? booleanFromRecord(record, "isDelivery", "delivery")
+    ? booleanFromRecord(record, "isDelivery", "delivery") &&
+      booleanFromRecord(record, "isContact", "contact") === Boolean(payload.isContact)
     : booleanFromRecord(record, "isContact", "contact") &&
       !booleanFromRecord(record, "isDelivery", "delivery");
 }
@@ -330,11 +332,58 @@ export type CustomerIntakeSmartTradeSyncResult = {
   postalAddress: "created" | "updated" | "unchanged" | "skipped";
   contactPerson: "created" | "updated";
   administrationContact: "created" | "updated" | "skipped";
+  mandate: "created" | "unchanged" | "skipped";
 };
+
+export async function syncCustomerIntakeMandate(
+  relationId: number,
+  formData: CustomerIntakeData,
+  evidence: CustomerDirectDebitMandateEvidence | null,
+): Promise<"created" | "unchanged" | "skipped"> {
+  if (formData.directDebit !== "yes") return "skipped";
+  const iban = normalizeIban(formData.directDebitBankAccount);
+  if (formData.directDebitConsent !== "accepted" || !evidence?.acceptedAt ||
+      !evidence.mandateReference || !isValidIban(iban) ||
+      normalizeIban(evidence.iban) !== iban ||
+      evidence.accountHolder !== formData.directDebitAccountHolder) {
+    throw new Error("De opgeslagen incassomachtiging ontbreekt of komt niet overeen met het klantformulier.");
+  }
+
+  const path = `relations/${relationId}/mandates`;
+  const matches = (mandate: SmartTradeRecord) =>
+    textFromRecord(mandate, "reference") === evidence.mandateReference;
+  const valid = (mandate: SmartTradeRecord) =>
+    normalizeIban(textFromRecord(mandate, "iban")) === iban &&
+    mandate.type === "RECURRENT" && mandate.scheme === "CORE";
+  const existing = (await getLiveCollection(path)).find(matches);
+  if (existing) {
+    if (!valid(existing)) {
+      throw new Error("Het mandaatkenmerk bestaat al met andere incassogegevens. Controleer de machtiging in Smart Trade.");
+    }
+    return "unchanged";
+  }
+
+  const addresses = await getLiveCollection(`relations/${relationId}/addresses`);
+  if (!addresses.some((address) => booleanFromRecord(address, "isContact", "contact"))) {
+    throw new Error("De relatie heeft nog geen contactadres; de incassomachtiging is niet aangemaakt.");
+  }
+  await createLiveResource(path, {
+    iban,
+    type: "RECURRENT",
+    scheme: "CORE",
+    reference: evidence.mandateReference,
+  });
+  const saved = (await getLiveCollection(path)).find(matches);
+  if (!saved || !valid(saved)) {
+    throw new Error("De incassomachtiging kon na aanmaken niet worden bevestigd in Smart Trade.");
+  }
+  return "created";
+}
 
 export async function syncCustomerIntakeToSmartTrade(
   relationId: number,
   formData: CustomerIntakeData,
+  mandateEvidence: CustomerDirectDebitMandateEvidence | null = null,
 ): Promise<CustomerIntakeSmartTradeSyncResult> {
   if (!Number.isSafeInteger(relationId) || relationId <= 0) {
     throw new Error("Een geldig Smart Trade-relatienummer ontbreekt.");
@@ -449,11 +498,14 @@ export async function syncCustomerIntakeToSmartTrade(
       )
     : "skipped";
 
+  const mandate = await syncCustomerIntakeMandate(relationId, formData, mandateEvidence);
+
   return {
     relationId,
     deliveryAddress,
     postalAddress,
     contactPerson,
     administrationContact,
+    mandate,
   };
 }

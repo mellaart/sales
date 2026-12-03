@@ -6,6 +6,8 @@ function setup({ sent = null, submitted = null, failure = false, allowed = true 
   let sends = 0, saves = 0;
   const intake = { id: 'intake', publicUrl: 'https://example.test/klantgegevens/intake?token=test', invitationSentAt: sent, submittedAt: submitted };
   const deps = {
+    '@/lib/worldline-access-server': {},
+    '@/lib/worldline-return-pin-server': {},
     'next/server': { NextResponse: Response },
     '@/lib/local-auth': { requireLocalUser: async () => ({ ok: true, user: { id: 'user', user_metadata: {} }, profile: {} }) },
     '@/lib/customer-intake-server': {

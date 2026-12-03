@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { PoolClient } from "pg";
 import { canReadAllDeals, isLocalAdmin, type LocalUser } from "@/lib/local-auth";
 import { createId, query, withTransaction } from "@/lib/local-db";
 import {
@@ -551,8 +552,16 @@ type CustomerIntakeSyncRow = CustomerIntakeRow & {
 };
 
 export async function syncSubmittedCustomerIntake(id: string) {
+  // Serialize manual and cron retries so they cannot create the same mandate twice.
+  return withTransaction(async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`customer-intake-sync:${id}`]);
+    return syncSubmittedCustomerIntakeLocked(id, client);
+  });
+}
+
+async function syncSubmittedCustomerIntakeLocked(id: string, client: PoolClient) {
   try {
-    const { rows } = await query<CustomerIntakeSyncRow>(
+    const { rows } = await client.query<CustomerIntakeSyncRow>(
       `select ci.*, d.smart_trade_relation_id
        from public.customer_intakes ci
        join public.deals d on d.id = ci.deal_id
@@ -564,7 +573,7 @@ export async function syncSubmittedCustomerIntake(id: string) {
     if (!row) return { ok: false, error: "Klantformulier niet gevonden." } as const;
     if (!row.smart_trade_relation_id) {
       const error = "Het Smart Trade-relatienummer ontbreekt.";
-      await recordCustomerIntakeSmartTradeSync(row.id, error);
+      await recordCustomerIntakeSmartTradeSync(row.id, error, client);
       return { ok: false, error } as const;
     }
     if (!row.submitted_at) {
@@ -574,14 +583,15 @@ export async function syncSubmittedCustomerIntake(id: string) {
     const result = await syncCustomerIntakeToSmartTrade(
       row.smart_trade_relation_id,
       normalizeCustomerIntakeData(row.form_data),
+      normalizeDirectDebitMandateEvidence(row.direct_debit_mandate),
     );
-    await recordCustomerIntakeSmartTradeSync(row.id, null);
+    await recordCustomerIntakeSmartTradeSync(row.id, null, client);
     return { ok: true, result } as const;
   } catch (error) {
     const message = error instanceof Error
       ? error.message
       : "Klantgegevens verwerken in Smart Trade mislukt.";
-    await recordCustomerIntakeSmartTradeSync(id, message.slice(0, 2_000)).catch((recordError) => {
+    await recordCustomerIntakeSmartTradeSync(id, message.slice(0, 2_000), client).catch((recordError) => {
       console.error("Smart Trade-synchronisatiefout opslaan mislukt:", recordError);
     });
     return { ok: false, error: message } as const;
@@ -671,8 +681,8 @@ export async function syncPendingCustomerIntakes(limit = 10) {
   };
 }
 
-async function recordCustomerIntakeSmartTradeSync(id: string, errorMessage: string | null) {
-  await query(
+async function recordCustomerIntakeSmartTradeSync(id: string, errorMessage: string | null, client: PoolClient) {
+  await client.query(
     `update public.customer_intakes
      set smart_trade_sync_attempted_at = now(),
          smart_trade_synced_at = case when $2::text is null then now() else null end,

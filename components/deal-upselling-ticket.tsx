@@ -1,0 +1,67 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { CreatedModuleOrder } from "@/lib/implementation-order-batch";
+
+type TicketState = { ticketId: string | null; orderId: string | null; pending: boolean; orders: CreatedModuleOrder[]; relationId: number | null };
+export default function DealUpsellingTicket({ dealId, accepted, canManage, orderRevision }: { dealId: string; accepted: boolean; canManage: boolean; orderRevision: string }) {
+  const [state, setState] = useState<TicketState | null>(null);
+  const [orderId, setOrderId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [revision, setRevision] = useState(0);
+  const endpoint = `/api/deals/${encodeURIComponent(dealId)}/ticket`;
+  useEffect(() => {
+    const controller = new AbortController();
+    setState(null);
+    setMessage("");
+    void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Ticketstatus laden mislukt.");
+      if (controller.signal.aborted) return;
+      setState(data);
+      setOrderId(current => data.orderId || (data.orders.some((order: CreatedModuleOrder) => order.orderId === current) ? current : data.orders.length === 1 ? data.orders[0].orderId : ""));
+    }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
+    return () => controller.abort();
+  }, [endpoint, orderRevision, revision]);
+
+  async function createTicket() {
+    if (busy || !state) return;
+    if (state.pending && !window.confirm("Heb je in Troublefree gecontroleerd dat er geen ticket is aangemaakt? Alleen dan kun je veilig opnieuw proberen.")) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orderId, retryConfirmed: state.pending }) });
+      const data = await response.json();
+      if (!response.ok) {
+        // Refresh the durable claim after ambiguous failures before allowing another attempt.
+        const status = await fetch(endpoint, { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null);
+        setState(status);
+        throw new Error(data.error || "Ticket aanmaken mislukt.");
+      }
+      setState({ ...state, ticketId: data.ticketId, orderId, pending: false });
+      setMessage(`Implementatie ticket ${data.ticketId} ${data.alreadyCreated ? "bestaat al" : "aangemaakt"}.`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Ticket aanmaken mislukt."); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="card panel deal-upselling-ticket">
+    <h2>Implementatie ticket</h2>
+    <p>Naam: <strong>Implementatie</strong> · Prioriteit: <strong>2 - Middel</strong></p>
+    <p>Primair label: Consultancy · Labels: Fixed fee, Consultancy</p>
+    <p>Relatie: {state?.relationId ?? "Nog niet gekoppeld"} · Standaard werktype: Interne werkzaamheden</p>
+    <h3>Gemaakte kosten</h3>
+    {state?.ticketId ? <p>Ticket <strong>{state.ticketId}</strong> · Kosten order: <strong>{state.orderId}</strong></p> : <>
+      <label><span className="input-label">Kosten order</span><select className="input" value={orderId} onChange={event => setOrderId(event.target.value)} disabled={busy || !canManage || !state?.orders.length}>
+        <option value="">Selecteer de aangemaakte order</option>
+        {state?.orders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}
+      </select></label>
+      {state && !state.orders.length ? <p>Maak eerst de verkooporders hierboven aan. Daarna kun je de kostenorder aan dit ticket koppelen.</p> : null}
+      {state?.pending ? <p>Een eerdere ticketaanmaak is nog niet bevestigd. Controleer Troublefree; opnieuw proberen kan na vijf minuten.</p> : null}
+      {!accepted ? <p>De klant moet eerst akkoord geven voordat je het ticket kunt aanmaken.</p> : null}
+      <button type="button" className="primary-button" disabled={!canManage || !accepted || !state?.relationId || !orderId || !state || busy} onClick={() => void createTicket()}>{busy ? "Aanmaken..." : state?.pending ? "Ticket opnieuw aanmaken" : "Implementatie ticket aanmaken"}</button>
+    </>}
+    <button type="button" className="secondary-button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Status vernieuwen</button>
+    {message ? <p role="status">{message}</p> : null}
+  </section>;
+}

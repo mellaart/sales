@@ -8532,3 +8532,8 @@ html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-
 .deal-telephone-approval {
   margin-top: 20px;
 }
+
+.deal-upselling-ticket { display: grid; gap: 12px; margin-block: 24px; }
+.deal-upselling-ticket h2, .deal-upselling-ticket h3, .deal-upselling-ticket p { margin: 0; }
+.deal-upselling-ticket label { display: grid; gap: 6px; max-width: 640px; }
+.deal-upselling-ticket button { justify-self: start; }

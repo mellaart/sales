@@ -3987,13 +3987,14 @@ td {
 
   .app-nav-inner {
     width: min(100% - 24px, 1680px);
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
 
   .app-nav-tabs,
   .app-nav-account {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: flex-start;
     overflow: visible;
     scrollbar-width: none;
@@ -4008,14 +4009,32 @@ td {
     max-width: 220px;
   }
 
-  .account-menu-panel {
-    left: 0;
-    right: auto;
+  .app-nav-tabs {
+    position: relative;
   }
 
+  /* Anchor dropdowns to the full row, including when a trigger wraps. */
+  .app-nav-tabs .nav-menu,
+  .app-nav-account .account-menu {
+    position: static;
+  }
+
+  .account-menu-panel,
   .nav-menu-panel {
     left: 0;
     right: auto;
+    min-width: 0;
+    width: min(260px, 100%);
+  }
+
+  .nav-menu-item {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .app-nav-brand {
+    min-height: 36px;
+    padding-right: 46px;
   }
   
 }

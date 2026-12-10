@@ -352,12 +352,13 @@ export function AppShellHeader() {
                     <Link
                       key={tab.key}
                       href={tab.href}
-                      className={`nav-menu-item ${pathname.startsWith(tab.pathPrefix) ? "active" : ""}`}
+                      className={`nav-menu-item ${(tab.key === "admin" ? pathname === tab.href : pathname.startsWith(tab.pathPrefix)) ? "active" : ""}`}
                       role="menuitem"
                     >
                       {tab.label}
                     </Link>
                   ))}
+                  {role === "admin" ? <Link href="/admin/log" className={`nav-menu-item ${pathname === "/admin/log" ? "active" : ""}`} role="menuitem">Log</Link> : null}
                   {role === "admin" ? (
                     <Link href="/admin/instellingen" className={`nav-menu-item ${pathname === "/admin/instellingen" ? "active" : ""}`} role="menuitem">
                       Instellingen

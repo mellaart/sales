@@ -13,6 +13,8 @@ test('concurrent requests share schema initialization and recover after a databa
   }).outputText;
   new Function('module', 'exports', 'require', 'process', code)(module, module.exports, name => {
     if (name === 'node:crypto') return require(name);
+    if (name === './audit-schema') return { AUDIT_LOG_SCHEMA: 'create table audit_log_test (id int)' };
+    if (name === './audit-context') return { isAuditedMutation: () => false, setAuditActor: async () => {} };
     assert.equal(name, 'pg');
     return {
       types: { setTypeParser() {} },
@@ -26,9 +28,9 @@ test('concurrent requests share schema initialization and recover after a databa
   const failures = await first;
   assert.ok(failures.every(result => result.status === 'rejected'));
   await Promise.all([ensureLocalSchema(), ensureLocalSchema()]);
-  assert.equal(calls, 2);
-  await ensureLocalSchema();
-  assert.equal(calls, 2);
-  await query('select 1');
   assert.equal(calls, 3);
+  await ensureLocalSchema();
+  assert.equal(calls, 3);
+  await query('select 1');
+  assert.equal(calls, 4);
 });

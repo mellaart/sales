@@ -1,3 +1,5 @@
+import { AUDIT_LOG_SCHEMA } from "./audit-schema";
+import { isAuditedMutation, setAuditActor } from "./audit-context";
 import { randomUUID } from "node:crypto";
 import { Pool, types, type PoolClient, type QueryResultRow } from "pg";
 
@@ -34,19 +36,29 @@ export function isSelfHostedMode() {
 
 export async function query<T extends QueryResultRow = QueryResultRow>(sql: string, values: unknown[] = []) {
   await ensureLocalSchema();
-  return getPool().query<T>(sql, values);
+  return executeQuery<T>(sql, values);
 }
 
 export async function queryWithoutSchema<T extends QueryResultRow = QueryResultRow>(sql: string, values: unknown[] = []) {
-  return getPool().query<T>(sql, values);
+  return executeQuery<T>(sql, values);
+}
+
+async function executeQuery<T extends QueryResultRow>(sql: string, values: unknown[]) {
+  if (!isAuditedMutation(sql)) return getPool().query<T>(sql, values);
+  return runTransaction(client => client.query<T>(sql, values));
 }
 
 export async function withTransaction<T>(callback: (client: PoolClient) => Promise<T>) {
   await ensureLocalSchema();
+  return runTransaction(callback);
+}
+
+async function runTransaction<T>(callback: (client: PoolClient) => Promise<T>) {
   const client = await getPool().connect();
 
   try {
     await client.query("begin");
+    await setAuditActor(client);
     const result = await callback(client);
     await client.query("commit");
     return result;
@@ -799,6 +811,7 @@ export async function ensureLocalSchema() {
           updated_at timestamptz not null default now()
         );
       `);
+      await queryWithoutSchema(AUDIT_LOG_SCHEMA);
     })().catch((error) => {
       // A temporary database outage must not poison every subsequent request.
       // Reset on the shared promise so concurrent callers cannot clear a later retry.

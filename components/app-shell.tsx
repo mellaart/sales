@@ -72,13 +72,11 @@ export function AppShellHeader() {
   const [salesMenuOpen, setSalesMenuOpen] = useState(false);
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
   const [adminMenuOpen, setAdminMenuOpen] = useState(false);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [appearanceMenuOpen, setAppearanceMenuOpen] = useState(false);
   const [appearanceProfile, setAppearanceProfile] = useState<AppearanceProfile>("standard");
   const salesMenuRef = useRef<HTMLDivElement | null>(null);
   const pinMenuRef = useRef<HTMLDivElement | null>(null);
   const adminMenuRef = useRef<HTMLDivElement | null>(null);
-  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const appearanceMenuRef = useRef<HTMLDivElement | null>(null);
   const isAuthPage = pathname === "/login" || pathname === "/reset-password";
   const isPublicUtilityPage = pathname === "/worldline-test"
@@ -144,34 +142,31 @@ export function AppShellHeader() {
     setSalesMenuOpen(false);
     setPinMenuOpen(false);
     setAdminMenuOpen(false);
-    setAccountMenuOpen(false);
     setAppearanceMenuOpen(false);
   }, [pathname, user?.id]);
 
   useEffect(() => {
-    if (!salesMenuOpen && !pinMenuOpen && !adminMenuOpen && !accountMenuOpen && !appearanceMenuOpen) return;
+    if (!salesMenuOpen && !pinMenuOpen && !adminMenuOpen && !appearanceMenuOpen) return;
 
     function handleDocumentClick(event: MouseEvent) {
       const target = event.target as Node;
       const clickedSalesMenu = Boolean(salesMenuRef.current?.contains(target));
       const clickedPinMenu = Boolean(pinMenuRef.current?.contains(target));
       const clickedAdminMenu = Boolean(adminMenuRef.current?.contains(target));
-      const clickedAccountMenu = Boolean(accountMenuRef.current?.contains(target));
       const clickedAppearanceMenu = Boolean(appearanceMenuRef.current?.contains(target));
 
       if (!clickedSalesMenu) setSalesMenuOpen(false);
       if (!clickedPinMenu) setPinMenuOpen(false);
       if (!clickedAdminMenu) setAdminMenuOpen(false);
-      if (!clickedAccountMenu) setAccountMenuOpen(false);
       if (!clickedAppearanceMenu) setAppearanceMenuOpen(false);
     }
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        if (appearanceMenuOpen) appearanceMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
         setSalesMenuOpen(false);
         setPinMenuOpen(false);
         setAdminMenuOpen(false);
-        setAccountMenuOpen(false);
         setAppearanceMenuOpen(false);
       }
     }
@@ -183,7 +178,7 @@ export function AppShellHeader() {
       document.removeEventListener("mousedown", handleDocumentClick);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [salesMenuOpen, pinMenuOpen, adminMenuOpen, accountMenuOpen, appearanceMenuOpen]);
+  }, [salesMenuOpen, pinMenuOpen, adminMenuOpen, appearanceMenuOpen]);
 
   if (!user || isAuthPage || isPublicUtilityPage || isFocusedDealPage) return null;
 
@@ -259,7 +254,6 @@ export function AppShellHeader() {
                 onClick={() => {
                   setAdminMenuOpen(false);
                   setPinMenuOpen(false);
-                  setAccountMenuOpen(false);
                   setSalesMenuOpen((open) => !open);
                 }}
                 aria-haspopup="menu"
@@ -294,7 +288,6 @@ export function AppShellHeader() {
                 onClick={() => {
                   setSalesMenuOpen(false);
                   setAdminMenuOpen(false);
-                  setAccountMenuOpen(false);
                   setPinMenuOpen((open) => !open);
                 }}
                 aria-haspopup="menu"
@@ -346,7 +339,6 @@ export function AppShellHeader() {
                 onClick={() => {
                   setSalesMenuOpen(false);
                   setPinMenuOpen(false);
-                  setAccountMenuOpen(false);
                   setAdminMenuOpen((open) => !open);
                 }}
                 aria-haspopup="menu"
@@ -380,44 +372,6 @@ export function AppShellHeader() {
         </nav>
 
         <div className="app-nav-account">
-          <span className="user-chip">
-            <Users2 size={13} />
-            <span>{role ? ROLE_LABELS[role] : "Sales"}</span>
-          </span>
-
-          <div className="account-menu" ref={accountMenuRef}>
-            <button
-              type="button"
-              className={`user-chip email-chip account-menu-trigger ${accountMenuOpen ? "active" : ""}`}
-              onClick={() => {
-                setSalesMenuOpen(false);
-                setPinMenuOpen(false);
-                setAdminMenuOpen(false);
-                setAccountMenuOpen((open) => !open);
-              }}
-              aria-haspopup="menu"
-              aria-expanded={accountMenuOpen}
-            >
-              <UserRound size={13} />
-              <span>{user.email}</span>
-              <ChevronDown size={13} className="account-menu-chevron" />
-            </button>
-
-            {accountMenuOpen ? (
-              <div className="account-menu-panel" role="menu">
-                <Link href="/reset-password" className="account-menu-item" role="menuitem">
-                  <KeyRound size={15} />
-                  <span>Wachtwoord wijzigen</span>
-                </Link>
-              </div>
-            ) : null}
-          </div>
-
-          <button type="button" className="logout-button nav-logout-button" onClick={handleLogout} disabled={loggingOut}>
-            <LogOut size={15} />
-            {loggingOut ? "Uitloggen..." : "Uitloggen"}
-          </button>
-
           <div className="appearance-menu" ref={appearanceMenuRef}>
             <button
               type="button"
@@ -426,53 +380,74 @@ export function AppShellHeader() {
                 setSalesMenuOpen(false);
                 setPinMenuOpen(false);
                 setAdminMenuOpen(false);
-                setAccountMenuOpen(false);
                 setAppearanceMenuOpen((open) => !open);
               }}
-              aria-label="Opmaakprofiel kiezen"
-              aria-haspopup="menu"
+              aria-label="Account en opmaak"
+              aria-haspopup="dialog"
+              aria-controls="account-appearance-panel"
               aria-expanded={appearanceMenuOpen}
-              title="Opmaakprofiel kiezen"
+              title="Account en opmaak"
             >
               <Settings size={17} aria-hidden="true" />
             </button>
 
             {appearanceMenuOpen ? (
-              <div className="appearance-menu-panel" role="menu" aria-label="Opmaakprofielen">
-                <div className="appearance-menu-heading">
-                  <strong>Opmaakprofiel</strong>
-                  <span>Kies uw gewenste uitstraling.</span>
+              <div className="appearance-menu-panel" id="account-appearance-panel" role="dialog" aria-label="Account en opmaak">
+                <div className="settings-account">
+                  <div className="settings-account-avatar"><UserRound size={20} aria-hidden="true" /></div>
+                  <div className="settings-account-copy">
+                    <strong>{user.email}</strong>
+                    <span><Users2 size={13} aria-hidden="true" />{role ? ROLE_LABELS[role] : "Sales"}</span>
+                  </div>
                 </div>
-
-                <div className="appearance-profile-list">
-                  {APPEARANCE_PROFILES.map((profile) => {
-                    const active = profile.key === appearanceProfile;
-
-                    return (
-                      <button
-                        type="button"
-                        key={profile.key}
-                        className={`appearance-profile-option ${active ? "active" : ""}`}
-                        onClick={() => selectAppearanceProfile(profile.key)}
-                        role="menuitemradio"
-                        aria-checked={active}
-                      >
-                        <span className={`appearance-profile-preview ${profile.key}`} aria-hidden="true">
-                          <span />
-                          <span />
-                          <span />
-                        </span>
-                        <span className="appearance-profile-copy">
-                          <strong>{profile.name}</strong>
-                          <small>{profile.description}</small>
-                        </span>
-                        <span className="appearance-profile-check" aria-hidden="true">
-                          {active ? <Check size={16} /> : null}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <div className="settings-account-actions">
+                  <Link href="/reset-password" className="account-menu-item">
+                    <KeyRound size={15} aria-hidden="true" />
+                    <span>Wachtwoord wijzigen</span>
+                  </Link>
+                  <button type="button" className="account-menu-item settings-logout" onClick={handleLogout} disabled={loggingOut}>
+                    <LogOut size={15} aria-hidden="true" />
+                    <span>{loggingOut ? "Uitloggen..." : "Uitloggen"}</span>
+                  </button>
                 </div>
+                <details className="settings-appearance">
+                  <summary>
+                    <span>Opmaakprofiel<small>{APPEARANCE_PROFILES.find((profile) => profile.key === appearanceProfile)?.name}</small></span>
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </summary>
+                  <div className="appearance-menu-heading">
+                    <span>Kies de uitstraling die bij je past.</span>
+                  </div>
+
+                  <div className="appearance-profile-list" role="group" aria-label="Opmaakprofiel">
+                    {APPEARANCE_PROFILES.map((profile) => {
+                      const active = profile.key === appearanceProfile;
+
+                      return (
+                        <button
+                          type="button"
+                          key={profile.key}
+                          className={`appearance-profile-option ${active ? "active" : ""}`}
+                          onClick={() => selectAppearanceProfile(profile.key)}
+                          aria-pressed={active}
+                        >
+                          <span className={`appearance-profile-preview ${profile.key}`} aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </span>
+                          <span className="appearance-profile-copy">
+                            <strong>{profile.name}</strong>
+                            <small>{profile.description}</small>
+                          </span>
+                          <span className="appearance-profile-check" aria-hidden="true">
+                            {active ? <Check size={16} /> : null}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </details>
               </div>
             ) : null}
           </div>

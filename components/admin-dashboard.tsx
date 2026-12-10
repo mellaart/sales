@@ -937,7 +937,7 @@ export default function AdminDashboard() {
 
           <div className="save-status">
             {roleTabStatus ||
-              "Wijzig een selectie om de rechten voor Calculator, Deals, Assets, Implementatie, Testen, Prijzen, Werkzaamheden, Mailchimp en Gebruikers per rol te beheren."}
+              "Wijzig een selectie om de rechten voor Calculator, Deals, Assets, Implementatie, Testen, Prijzen, Werkzaamheden, Mailchimp, Gebruikers en Log per rol te beheren."}
           </div>
         </section>
 

@@ -85,17 +85,20 @@ test('log filters are parameterized, cursor-paginated and use Dutch calendar dat
   const cursor=buildAuditLogQuery(new URLSearchParams({cursor:result.rows[0].id}));assert.equal((await db.query(cursor.sql,cursor.values)).rows.length,0);
  } finally {await db.close();}
 });
-test('log API permits admins only and returns a bounded page with a continuation cursor',async()=>{
- let actor={ok:false};let queries=0;
+test('log API enforces configured role access and returns a bounded page with a continuation cursor',async()=>{
+ let actor={ok:false};let queries=0;let logPermission="none";
  const api=loader({
   'next/server':{NextResponse:{json:(body,init)=>({body,...init})}},
-  '@/lib/local-auth':{requireLocalUser:async()=>actor,isLocalAdmin:p=>p.role==='admin'},
+  '@/lib/local-auth':{requireLocalUser:async()=>actor},
+  '@/lib/role-tab-access-storage':{readLocalRoleTabAccess:async()=>({sales:{log:logPermission},admin:{log:'read'}})},
   '@/lib/local-db':{query:async()=>{queries++;return {rows:Array.from({length:51},(_,i)=>({id:String(100-i)}))};}},
  })('app/api/admin/log/route.ts');
  const request=new Request('https://example.test/api/admin/log');
  assert.equal((await api.GET(request)).status,401);
  actor={ok:true,profile:{role:'sales'}};assert.equal((await api.GET(request)).status,403);assert.equal(queries,0);
  actor={ok:true,profile:{role:'admin'}};const response=await api.GET(request);assert.equal(response.status,200);assert.equal(response.body.entries.length,50);assert.equal(response.body.nextCursor,'51');assert.equal(response.headers['Cache-Control'],'private, no-store');
+ actor={ok:true,profile:{role:'sales'}};logPermission='read';assert.equal((await api.GET(request)).status,200);
+ logPermission='none';assert.equal((await api.GET(request)).status,403);
 });
 
 test('the application DB transport commits mutations and their audit records together, and releases failed transactions',async()=>{
@@ -115,3 +118,12 @@ test('the application DB transport commits mutations and their audit records tog
   entries=(await db.query('select * from audit_log order by id')).rows;assert.equal(entries.at(-1).actor_name,'Systeem');
  } finally {await db.close();}
 });
+
+ test('log permissions default to admins and normalize writable access to read-only',()=>{
+ const roles=loader({})('lib/role-tabs.ts');
+ const defaults=roles.normalizeRoleTabAccess({});
+ assert.equal(defaults.admin.log,'read');assert.equal(defaults.sales.log,'none');
+ const configured=roles.normalizeRoleTabAccess({sales:{log:'write'},admin:{log:'none'}});
+ assert.equal(configured.sales.log,'read');assert.equal(configured.admin.log,'none');
+ assert.equal(roles.getAccessibleTabs('sales',configured).some(tab=>tab.key==='log'),true);
+ });

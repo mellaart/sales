@@ -13,7 +13,8 @@ export type AppTabKey =
   | "worldlineMcc"
   | "workActivities"
   | "mailchimp"
-  | "admin";
+  | "admin"
+  | "log";
 
 export type AppTabConfig = {
   key: AppTabKey;
@@ -60,6 +61,7 @@ export const APP_TABS: AppTabConfig[] = [
   { key: "worldlineMcc", label: "Pin MCC", href: "/worldline-mcc", pathPrefix: "/worldline-mcc" },
   { key: "workActivities", label: "Werkzaamheden", href: "/werkzaamheden", pathPrefix: "/werkzaamheden" },
   { key: "mailchimp", label: "Mailchimp", href: "/mailchimp", pathPrefix: "/mailchimp" },
+  { key: "log", label: "Log", href: "/admin/log", pathPrefix: "/admin/log" },
   { key: "admin", label: "Gebruikers", href: "/gebruikers", pathPrefix: "/gebruikers" },
 ];
 
@@ -85,7 +87,7 @@ export const ROLE_TAB_ACCESS: RoleTabAccessMap = {
     "workActivities",
     "mailchimp",
     "admin",
-  ]),
+  ], ["log"]),
 };
 
 const VALID_TAB_KEYS = new Set<AppTabKey>(APP_TABS.map((tab) => tab.key));
@@ -110,7 +112,7 @@ function buildRoleAccess(writeTabs: AppTabKey[], readTabs: AppTabKey[] = []): Re
   const readTabSet = new Set(readTabs);
 
   return APP_TABS.reduce((access, tab) => {
-    access[tab.key] = writeTabSet.has(tab.key) ? "write" : readTabSet.has(tab.key) ? "read" : "none";
+    access[tab.key] = writeTabSet.has(tab.key) ? (tab.key === "log" ? "read" : "write") : readTabSet.has(tab.key) ? "read" : "none";
     return access;
   }, {} as Record<AppTabKey, TabPermission>);
 }
@@ -176,6 +178,7 @@ export function normalizeRoleTabAccess(input: unknown): RoleTabAccessMap {
       const rawPermission = rawPermissions[tab.key];
       roleAccess[tab.key] =
         rawPermission === undefined ? ROLE_TAB_ACCESS[role][tab.key] : normalizePermission(rawPermission);
+      if (tab.key === "log" && roleAccess[tab.key] === "write") roleAccess[tab.key] = "read";
       return roleAccess;
     }, {} as Record<AppTabKey, TabPermission>);
 

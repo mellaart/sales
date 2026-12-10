@@ -1,5 +1,7 @@
+import { readLocalRoleTabAccess } from "@/lib/role-tab-access-storage";
+import { canAccessTab } from "@/lib/role-tabs";
 import { NextResponse } from "next/server";
-import { requireLocalUser, isLocalAdmin } from "@/lib/local-auth";
+import { requireLocalUser } from "@/lib/local-auth";
 import { query } from "@/lib/local-db";
 import { buildAuditLogQuery } from "@/lib/audit-log-query";
 import type { AuditLogEntry } from "@/lib/audit-log";
@@ -10,7 +12,7 @@ export async function GET(request: Request) {
   try {
     const actor = await requireLocalUser(request);
     if (!actor.ok) return json({ error: "Niet ingelogd." }, 401);
-    if (!isLocalAdmin(actor.profile)) return json({ error: "Alleen beheerders kunnen het log bekijken." }, 403);
+    if (!canAccessTab(actor.profile.role, "log", await readLocalRoleTabAccess())) return json({ error: "Je hebt geen toegang tot het log." }, 403);
     let input: ReturnType<typeof buildAuditLogQuery>;
     try { input = buildAuditLogQuery(new URL(request.url).searchParams); }
     catch (error) { return json({ error: error instanceof Error ? error.message : "Ongeldig filter." }, 400); }

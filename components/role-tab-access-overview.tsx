@@ -75,7 +75,7 @@ export function RoleTabAccessOverview({
                     aria-label={`${role} ${tabLabel} rechten`}
                     onChange={(event) => onChange(role, tab.key, event.target.value as TabPermission)}
                   >
-                    {Object.entries(PERMISSION_LABELS).map(([value, label]) => (
+                    {Object.entries(PERMISSION_LABELS).filter(([value]) => tab.key !== "log" || value !== "write").map(([value, label]) => (
                       <option key={value} value={value}>
                         {label}
                       </option>

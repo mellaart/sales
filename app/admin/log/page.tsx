@@ -19,16 +19,18 @@ export default function LogPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);
   const [busy, setBusy] = useState(true);
+  const [denied, setDenied] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const cursor = cursors.at(-1) || "";
   useEffect(() => {
-    if (role !== "admin") return;
+    if (!role) return;
     const controller = new AbortController();
-    setBusy(true); setError(""); setEntries([]); setNextCursor(null);
+    setBusy(true); setDenied(false); setError(""); setEntries([]); setNextCursor(null);
     const params = new URLSearchParams({ ...applied, cursor });
     fetch(`/api/admin/log?${params}`, { cache: "no-store", signal: controller.signal }).then(async response => {
       const data = await response.json();
+      if (response.status === 403 && !controller.signal.aborted) setDenied(true);
       if (!response.ok) throw new Error(data.error || "Log laden mislukt.");
       if (!controller.signal.aborted) { setEntries(data.entries); setNextCursor(data.nextCursor); }
     }).catch(error => { if (!controller.signal.aborted) setError(error.message); })
@@ -36,7 +38,7 @@ export default function LogPage() {
     return () => controller.abort();
   }, [role, applied, cursor, revision]);
   if (authLoading) return <div className="page-shell"><div className="container"><p>Log laden...</p></div></div>;
-  if (role !== "admin") return <div className="page-shell"><div className="container"><h1>Geen toegang</h1><p>Alleen beheerders kunnen het log bekijken.</p></div></div>;
+  if (!role || denied) return <div className="page-shell"><div className="container"><h1>Geen toegang</h1><p>Je hebt geen toegang tot het log.</p></div></div>;
   return <div className="page-shell"><main className="container">
     <section className="card panel">
       <div className="top-row"><div><div className="eyebrow">Admin</div><h1 className="headline">Log</h1><p className="subtext">Gebruikersacties en wijzigingen. Nieuwe acties worden vanaf de ingebruikname van dit log vastgelegd.</p></div><div className="icon-badge"><ClipboardList size={26} /></div></div>

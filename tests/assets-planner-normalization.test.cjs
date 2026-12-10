@@ -16,7 +16,7 @@ const administrations = load('lib/asset-administrations.ts', {
 async function normalize(assets) {
   const { GET } = load('app/api/smart-trade/assets/by-relation/route.ts', {
     'next/server': { NextResponse: { json: body => body } },
-    '@/lib/smart-trade-api': { getAssetsWithModulesForRelation: async () => assets.map((asset, id) => ({ id, modules: [], ...asset })) },
+    '@/lib/smart-trade-api': { getRelationAssetSnapshot: async () => ({ assets: assets.map((asset, id) => ({ id, modules: [], ...asset })), availableStartDates: [] }) },
   });
   return (await GET(new Request('https://example.test/?relationId=42'))).assets;
 }

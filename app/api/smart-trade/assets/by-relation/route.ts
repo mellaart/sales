@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAssetsWithModulesForRelation } from "@/lib/smart-trade-api";
+import { getRelationAssetSnapshot } from "@/lib/smart-trade-api";
 
 const MAX_RELATION_ID_LENGTH = 80;
 const SMART_TRADE_PACKAGE_NAMES = ["Lite", "Starter", "Basic", "Premium", "Enterprise"];
@@ -88,12 +88,14 @@ export async function GET(request: Request) {
       );
     }
 
-    const assets = (await getAssetsWithModulesForRelation(relationId, asOf)).map(normalizePlannerAsset);
+    const snapshot = await getRelationAssetSnapshot(relationId, asOf);
+    const assets = snapshot.assets.map(normalizePlannerAsset);
 
     return NextResponse.json(
       {
         assets,
         asOf: asOf ?? null,
+        availableStartDates: snapshot.availableStartDates,
         totals: {
           assets: assets.length,
           activeModules: assets.reduce(

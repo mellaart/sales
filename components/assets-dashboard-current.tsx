@@ -628,6 +628,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const [query, setQuery] = useState("");
   const [assetDate, setAssetDate] = useState("");
   const [loadedAssetDate, setLoadedAssetDate] = useState("");
+  const [availableAssetDates, setAvailableAssetDates] = useState<string[]>([]);
   const [relations, setRelations] = useState<RelationOption[]>([]);
   const [selectedRelation, setSelectedRelation] = useState<RelationOption | null>(null);
   const [selectedAdministration, setSelectedAdministration] = useState("");
@@ -1291,6 +1292,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setTransferStatus("");
     setSearching(true);
     setSelectedRelation(null);
+    setAvailableAssetDates([]);
     setAssets([]);
     setSelectedAdministration("");
     setExtraAdministrations(0);
@@ -1334,14 +1336,14 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     }
   }
 
-  async function handleSelectRelation(relation: RelationOption) {
-    const requestedAssetDate = assetDate;
+  async function handleSelectRelation(relation: RelationOption, requestedAssetDate = assetDate) {
     const request = ++relationRequestRef.current;
     setSelectedRelation(relation);
     setAssetStatus("");
     setTransferStatus("");
     setLoadingAssets(true);
     setAssets([]);
+    setAvailableAssetDates([]);
     setSelectedAdministration("");
     setExtraAdministrations(0);
     setInspectionAdministration(false);
@@ -1417,6 +1419,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       const nextVisibleAssets = getVisibleAssets(pinQuote ? nextAssets : getAdministrationAssets(nextAssets, ""));
       setAssets(nextAssets);
       setLoadedAssetDate(requestedAssetDate);
+      setAvailableAssetDates(json.availableStartDates ?? []);
       setSelectedModuleKeys(applyModuleDependencies(getModuleKeysFromAssets(nextVisibleAssets, modules)));
       setSelectedCustomerPortalOptionKeys(getCustomerPortalKeysFromAssets(nextVisibleAssets, pricingConfig.customerPortalOptions));
 
@@ -1550,6 +1553,20 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                 <input className="input" type="date" value={assetDate} onChange={(event) => setAssetDate(event.target.value)} />
               </label>
               <p className="subtext">Laat leeg voor vandaag, of kies de toekomstige startdatum om een offerte te maken met de assets en contractprijzen die dan gelden.</p>
+              {selectedRelation && availableAssetDates.length > 0 ? (
+                <label className="input-wrap">
+                  <span className="input-label">Startdatum uit assetgegevens kiezen</span>
+                  <select className="input" value="" onChange={(event) => {
+                    const date = event.target.value;
+                    if (!date) return;
+                    setAssetDate(date);
+                    void handleSelectRelation(selectedRelation, date);
+                  }}>
+                    <option value="">Kies een startdatum</option>
+                    {availableAssetDates.map((date) => <option key={date} value={date}>{date.split("-").reverse().join("-")}</option>)}
+                  </select>
+                </label>
+              ) : null}
               {selectedRelation ? (
                 <>
                   <button type="button" className="secondary-button" disabled={loadingAssets} onClick={() => void handleSelectRelation(selectedRelation)}>

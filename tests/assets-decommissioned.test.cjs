@@ -34,7 +34,7 @@ async function loadAssets(rows, { now = boundary, included = false, details = {}
   new Function('module', 'exports', 'require', 'fetch', 'process', 'Date', compiled)(
     module, module.exports, () => ({}), fetch, process, FixedDate,
   );
-  return { assets: await module.exports.getAssetsWithModulesForRelation('42', asOf), calls };
+  return { ...await module.exports.getRelationAssetSnapshot('42', asOf), calls };
 }
 
 test('excludes decommissioned assets even with active contract rules; keeps null, missing and future dates', async () => {
@@ -82,6 +82,7 @@ test('a future reference date selects replacements without counting the old pack
  const rows=[asset(1,'2027-01-01T00:00:00Z'),asset(2,null,{commissionedAt:'2027-01-01T00:00:00Z'}),
   asset(3,null,{commissionedAt:'2027-02-01T00:00:00Z'})];
  assert.deepEqual((await loadAssets(rows)).assets.map(a=>a.id),['1']);
+ assert.deepEqual((await loadAssets(rows)).availableStartDates,['2027-01-01','2027-02-01']);
  assert.deepEqual((await loadAssets(rows,{asOf:'2027-01-01'})).assets.map(a=>a.id),['2']);
  assert.deepEqual((await loadAssets(rows,{asOf:'2027-01-01',included:true})).assets.map(a=>a.id),['2']);
 });

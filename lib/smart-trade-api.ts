@@ -934,6 +934,10 @@ function mapAssetRow(asset: SmartTradeAssetRow, assetClasses: Map<string, string
 }
 
 export async function getAssetsWithModulesForRelation(_relationId: string | number, asOf?: string) {
+  return (await getRelationAssetSnapshot(_relationId, asOf)).assets;
+}
+
+export async function getRelationAssetSnapshot(_relationId: string | number, asOf?: string) {
   if (asOf && (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(Date.parse(asOf))
     || new Date(asOf).toISOString().slice(0, 10) !== asOf)) {
     throw new Error("Ongeldige peildatum. Gebruik een geldige datum (JJJJ-MM-DD).");
@@ -951,6 +955,9 @@ export async function getAssetsWithModulesForRelation(_relationId: string | numb
     assets = await fetchRelationIncludedAssets(config, headers, relationId).catch(() => []);
   }
 
+  const availableStartDates = [...new Set(assets.map((asset) => asset.commissionedAt)
+    .filter((date): date is string => Boolean(date) && Number.isFinite(Date.parse(date!)))
+    .map((date) => new Date(date).toISOString().slice(0, 10)))].sort();
   assets = assets.filter((asset) => !isAssetDecommissioned(asset, now));
 
   const completeAssets: SmartTradeAssetRow[] = [];
@@ -986,9 +993,10 @@ export async function getAssetsWithModulesForRelation(_relationId: string | numb
       }
     }));
   }
-  return completeAssets
+  const mappedAssets = completeAssets
     .map((asset) => mapAssetRow(asset, assetClasses, now, contracts))
     .filter((asset): asset is AssetWithModules => asset !== null);
+  return { assets: mappedAssets, availableStartDates };
 }
 
 export async function getRelationById(relationId: string | number, overrides?: Partial<Pick<SmartTradeConfig, "baseUrl" | "company" | "user" | "password" | "timeoutMs">>) {

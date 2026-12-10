@@ -325,6 +325,8 @@ export function getOfferTextBlocks(input: OfferTemplateInput) {
       "Wij hebben een prima koppeling met diverse financiële pakketten. Een financieel pakket dien je zelf te betrekken en in te richten.",
     consultancy:
       `Aanvullend ontwikkelwerk en extra toekomstige consultancy zijn niet inbegrepen in het supportcontract. Wanneer er consultancy of ontwikkelwerkzaamheden nodig zijn, dan zullen wij jullie van tevoren vertellen dat hier kosten aan verbonden zijn. Het tarief voor consultancy werk is ${euro.format(developmentHourlyRate)} per uur.`,
+    apiConnection:
+      "Eventuele werkzaamheden ten behoeve van een API-koppeling maken geen onderdeel uit van de Smart Trade-implementatie. Indien gewenst, kunnen deze werkzaamheden door een ontwikkelaar worden uitgevoerd en worden de bestede uren afzonderlijk in rekening gebracht.",
     hardware:
       "De Troublefree consultant zal in overleg afstemmen wat voor hardware handig is en desgewenst hiervoor offertes bij zusterbedrijf PWA opvragen.",
     closing:

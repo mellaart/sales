@@ -1023,6 +1023,9 @@ async function buildQuotePdf(input: OfferTemplateInput) {
     y = addSectionTitle(doc, "Ontwikkelwerk / consultancy", y + 2);
     y = addParagraph(doc, text.consultancy, y);
 
+    y = addSectionTitle(doc, "API-koppeling", y + 2);
+    y = addParagraph(doc, text.apiConnection, y);
+
     y = addSectionTitle(doc, "Hardware", y + 2);
     y = addParagraph(doc, text.hardware, y);
   }

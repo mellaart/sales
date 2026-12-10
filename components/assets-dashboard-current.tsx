@@ -661,7 +661,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const [offerGuidance, setOfferGuidance] = useState("");
   const [miscellaneousDescription, setMiscellaneousDescription] = useState("");
   const [miscellaneousPrice, setMiscellaneousPrice] = useState("");
-  const [miscellaneousKind, setMiscellaneousKind] = useState<"consultancy" | "development">("consultancy");
+  const [miscellaneousKind, setMiscellaneousKind] = useState<"consultancy" | "development">();
   const [miscellaneousAttachments, setMiscellaneousAttachments] = useState<PendingDealAttachment[]>([]);
   const [attachmentDealId, setAttachmentDealId] = useState<string | null>(null);
   const [extraTravelVisits, setExtraTravelVisits] = useState(0);
@@ -842,6 +842,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     [miscellaneousDescription],
   );
   const hasMiscellaneousOfferItem = Boolean(miscellaneousOfferText);
+  const miscellaneousNeedsChoice = !pinQuote && hasMiscellaneousOfferItem && !miscellaneousKind;
   const administrationPrice = offerPackage ? EXTRA_ADMINISTRATION_MONTHLY_PRICES[offerPackage.key] : NaN;
   const administrationPriceValid = Number.isFinite(administrationPrice) && administrationPrice >= 0;
   const administrationLines = useMemo(() => offerPackage && extraAdministrations > 0 && administrationPriceValid
@@ -1062,7 +1063,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const newCompleteMonthly = currentCompleteMonthly + assetExpansionTotals.monthly;
   const currentCompleteAnnual = relationCurrentPrices.annual;
   const newCompleteAnnual = currentCompleteAnnual + assetExpansionTotals.annual;
-  const transferHint = needsAdministration ? "Kies eerst een administratie." : !selectedRelation
+  const transferHint = miscellaneousNeedsChoice ? "Selecteer Consultancy of Ontwikkeling bij de omschrijving in Diversen." : needsAdministration ? "Kies eerst een administratie." : !selectedRelation
     ? "Kies eerst een relatie. Daarna kun je geselecteerde uitbreidingen doorzetten naar Deals."
     : assetDealLines.length === 0
       ? "Selecteer of vul minimaal één uitbreiding in voordat je een deal maakt."
@@ -1096,6 +1097,11 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
 
   async function handleSendExpansionsToDeals() {
     setTransferStatus("");
+
+    if (miscellaneousNeedsChoice) {
+      setTransferStatus("Selecteer Consultancy of Ontwikkeling bij de omschrijving in Diversen.");
+      return;
+    }
 
     if (!selectedRelation) {
       setTransferStatus("Kies eerst een relatie.");
@@ -1494,7 +1500,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <button
               type="button"
               className="primary-button"
-              disabled={Boolean(attachmentDealId) || transferBusy || needsAdministration || loadingAssets || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
+              disabled={Boolean(attachmentDealId) || transferBusy || miscellaneousNeedsChoice || needsAdministration || loadingAssets || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
               onClick={() => void handleSendExpansionsToDeals()}
             >
               <FileText size={16} />
@@ -2099,7 +2105,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div>
               <div className="eyebrow">Offerte</div>
               <h2 className="headline">{toggle}</h2>
-              <p className="subtext">Voeg een losse eenmalige kostenpost toe, bijvoorbeeld ontwikkelkosten of maatwerk. Met een omschrijving mag de prijs ook € 0 zijn.</p>
+              <p className="subtext">Voeg een losse eenmalige kostenpost toe, bijvoorbeeld ontwikkelkosten of maatwerk.</p>
             </div>
             <div className="icon-badge"><FileText size={26} /></div>
           </div>)}>
@@ -2119,12 +2125,14 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                     <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
                   </>}
                 />
+                {miscellaneousNeedsChoice ? <p id="miscellaneous-kind-required" className="subtext" role="alert">Selecteer Consultancy of Ontwikkeling voor deze omschrijving.</p> : null}
               </div>
               <label className={`input-wrap ${styles.miscellaneousDescription}`}>
                 <span className="input-label">Omschrijving</span>
                 <textarea
                   className="textarea"
                   value={miscellaneousDescription}
+                  aria-describedby={miscellaneousNeedsChoice ? "miscellaneous-kind-required" : undefined}
                   onChange={(event) => setMiscellaneousDescription(event.target.value)}
                   placeholder={"Bijv. 3 dagen ontwikkelkosten\n\nBeschrijf hier wat wordt ontwikkeld of geleverd."}
                   rows={10}

@@ -899,3 +899,8 @@
   flex-wrap: wrap;
   gap: 12px;
 }
+
+.miscellaneousChoices button[aria-pressed="true"] {
+  outline: 2px solid #93c5fd;
+  outline-offset: 3px;
+}

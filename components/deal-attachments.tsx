@@ -16,7 +16,7 @@ export function PendingAttachmentPicker({ value, onChange, disabled = false }: {
       setError("");
       onChange([...value, ...files.map(file => ({ id: crypto.randomUUID(), file, fileName: file.name, fileSize: file.size, sendWithQuote: false }))]);
     }} />
-    <button type="button" className="secondary-button" disabled={disabled} onClick={() => input.current?.click()}><Paperclip size={16} /> Bijlage toevoegen</button>
+    <button type="button" className="primary-button" disabled={disabled} onClick={() => input.current?.click()}><Paperclip size={16} /> Bijlage toevoegen</button>
     {value.map(item => <div className="deal-attachment-row" key={item.id}>
       <span>{item.fileName}</span>
       <label><input type="checkbox" checked={item.sendWithQuote} disabled={disabled} onChange={event => onChange(value.map(row => row.id === item.id ? { ...row, sendWithQuote: event.target.checked } : row))} /> Meesturen met offerte</label>

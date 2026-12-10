@@ -2110,8 +2110,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div className={styles.miscellaneousOfferGrid}>
               <div className={styles.miscellaneousDescription}>
                 <div className={styles.miscellaneousChoices} role="group" aria-label="Soort werkzaamheden">
-                  <button type="button" className={miscellaneousKind === "development" ? "primary-button" : "secondary-button"} aria-pressed={miscellaneousKind === "development"} onClick={() => setMiscellaneousKind("development")}>Ontwikkeling</button>
-                  <button type="button" className={miscellaneousKind === "consultancy" ? "primary-button" : "secondary-button"} aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
+                  <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "development"} onClick={() => setMiscellaneousKind("development")}>Ontwikkeling</button>
+                  <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
                   <span className="subtext">Verkooporderartikel: {miscellaneousKind === "development" ? "390 · Smart Trade ontwikkeling" : "389 · Smart Trade consultancy"}</span>
                 </div>
               </div>

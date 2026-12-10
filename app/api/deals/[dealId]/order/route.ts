@@ -4,7 +4,7 @@ import {requireLocalUser} from "@/lib/local-auth";
 import {executeLocalTableQuery} from "@/lib/local-table";
 import {query} from "@/lib/local-db";
 import {isProtectedAdminEmail} from "@/lib/protected-admin";
-import {getImplementationOrderBreakdown,getImplementationModuleOrders} from "@/lib/implementation-order";
+import {getMiscellaneousOrderLines, getImplementationOrderBreakdown,getImplementationModuleOrders} from "@/lib/implementation-order";
 import {createImplementationOrderBatch, type CreatedModuleOrder} from "@/lib/implementation-order-batch";
 import {readStoredPricingConfig} from "@/lib/price-settings-storage";
 import {getServiceClient} from "@/lib/admin-api";
@@ -35,7 +35,7 @@ export async function POST(request:Request,context:Context){
  if(state.saved)return json({error:state.saved.orderId?`Order ${state.saved.orderId} is al aangemaakt.`:"Een eerdere poging moet eerst in Smart Trade worden gecontroleerd."},409);
  const relation=Number(deal.smart_trade_relation_id);if(!Number.isSafeInteger(relation)||relation<=0)return json({error:"Koppel eerst de klantrelatie."},400);
  const breakdown=getImplementationOrderBreakdown(deal);
- if(breakdown.totalAmount<=0)return json({error:"Geen eenmalige kosten: er is geen order nodig."},409);
+ if(breakdown.totalAmount<=0 && !getMiscellaneousOrderLines(deal.calculator_inputs).length)return json({error:"Geen eenmalige kosten: er is geen order nodig."},409);
  if(breakdown.travelAmount>0&&!breakdown.travelArticleId)return json({error:"Controleer de reiskostenregio in de deal."},400);
  const employeeResult=await query<{employee_relation_id:number}>("select employee_relation_id from public.profiles where id=$1",[state.actor!.user.id]);
  const employee=Number(employeeResult.rows[0]?.employee_relation_id);if(!Number.isSafeInteger(employee)||employee<=0)return json({error:"Vul eerst je medewerker relatie-ID in bij Admin."},400);

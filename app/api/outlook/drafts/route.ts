@@ -1,3 +1,4 @@
+import { getDealEmailAttachments, requireDealAttachmentAccess } from "@/lib/deal-attachments-server";
 import { getLocalWorldlinePermission } from "@/lib/worldline-access-server";
 import { getPublicWorldlineReturnPinForm } from "@/lib/worldline-return-pin-server";
 import { getCustomerIntakeForDeal, requireAccessibleCalculatorDeal } from "@/lib/customer-intake-server";
@@ -710,6 +711,13 @@ export async function POST(request: Request) {
       );
     }
 
+    const dealId = textValue(formData, "dealId", 100);
+    let additionalAttachments: Awaited<ReturnType<typeof getDealEmailAttachments>> = [];
+    if (dealId) {
+      const access = await requireDealAttachmentAccess(request, dealId);
+      if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+      additionalAttachments = await getDealEmailAttachments(dealId);
+    }
     const subject = `Offerte Smart Trade - ${customerName || "prijsvoorstel"}`;
     const webLink = await createOutlookDraft(request, verified.user.id, {
         sendImmediately: new URL(request.url).pathname === "/api/outlook/send",
@@ -717,6 +725,7 @@ export async function POST(request: Request) {
       subject,
       htmlBody: quoteEmail({ contactName, customerName, approvalUrl }),
       signature,
+      attachments: additionalAttachments,
       fileName: attachment.name.slice(0, 180) || "offerte-smart-trade.pdf",
       fileContent: Buffer.from(await attachment.arrayBuffer()),
     });

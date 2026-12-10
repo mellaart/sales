@@ -206,6 +206,18 @@ export async function ensureLocalSchema() {
           calculator_inputs jsonb not null default '{}'::jsonb
         );
 
+        create table if not exists public.deal_attachments (
+          id uuid primary key,
+          deal_id uuid not null references public.deals(id) on delete cascade,
+          file_name text not null,
+          file_size bigint not null,
+          send_with_quote boolean not null default false,
+          storage_path text not null,
+          created_at timestamptz not null default now()
+        );
+        create index if not exists deal_attachments_deal_idx on public.deal_attachments(deal_id);
+
+
         alter table public.deals add column if not exists updated_at timestamptz not null default now();
         alter table public.deals add column if not exists archived_at timestamptz;
         alter table public.deals add column if not exists approval_requested_at timestamptz;

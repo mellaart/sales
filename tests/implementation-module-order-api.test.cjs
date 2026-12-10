@@ -60,3 +60,29 @@ for(const endpoint of ['deals','implementations'])for(const failSecond of [false
   }finally{await db.close();}
  });
 }
+
+for(const endpoint of ['deals','implementations'])for(const [kind,article] of [['development',390],['consultancy',389]]) {
+ test(`${endpoint}: a free ${kind} line can be previewed and ordered`,async()=>{
+  const deal={id:'deal',accepted_at:'2026-12-10',smart_trade_relation_id:123,package_name:'Uitbreiding',modules:[],implementation_total:0,calculator_inputs:{assetsExpansion:{lines:[{group:'Diversen',label:'Gratis werkzaamheden',quantity:1,cadence:'once',amount:0,miscellaneousKind:kind}]}}};
+  const implementation={id:'impl',deal_id:'deal',smart_trade_order_id:null};
+  let posted;
+  const query=async sql=>({rows:sql.includes('from public.deals')?[deal]:sql.includes('from public.profiles')?[{employee_relation_id:21}]:sql.includes('update public.implementations')?[{id:'impl',smart_trade_order_created_at:'2026-12-10'}]:[]});
+  const deps={
+   'next/server':{NextResponse:{json:(body,init)=>({body,...init})}},
+   '@/lib/local-auth':{requireLocalUser:async()=>({ok:true,user:{id:'actor',email:'admin'},profile:{}})},
+   '@/lib/local-db':{query},
+   '@/lib/local-table':{executeLocalTableQuery:async({table})=>({data:table==='deals'?deal:implementation})},
+   '@/lib/protected-admin':{isProtectedAdminEmail:()=>true,PROTECTED_ADMIN_EMAILS:['admin']},
+   '@/lib/implementation-order':load('lib/implementation-order.ts'),
+   '@/lib/implementation-order-batch':{createImplementationOrderBatch:async(key,payloads)=>{posted=payloads;return [{orderId:'1234',reference:payloads[0].reference}];}},
+   '@/lib/admin-api':{getServiceClient:()=>null},
+   '@/lib/price-settings-storage':{readStoredPricingConfig:async()=>({pricingConfig:{modules:[],packages:[]}})},
+   '@/lib/deal-relation':load('lib/deal-relation.ts'),
+  };
+  const api=load(`app/api/${endpoint}/[${endpoint==='deals'?'dealId':'implementationId'}]/order/route.ts`,deps);
+  const context={params:Promise.resolve({dealId:'deal',implementationId:'impl'})};
+  const post=mode=>api.POST(new Request('https://example.test',{method:'POST',body:JSON.stringify({mode})}),context);
+  const preview=await post('preview');assert.equal(preview.status,200);assert.equal(preview.body.orders[0].lines[0].article,article);assert.equal(posted,undefined);
+  assert.equal((await post('create')).status,201);assert.equal(posted.length,1);assert.equal(posted[0].lines[0].price,'0');assert.equal(posted[0].lines[0].article,article);
+ });
+}

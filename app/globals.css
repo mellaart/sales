@@ -8656,3 +8656,28 @@ html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-
 .assets-collapsible-panel > .top-row > div:first-child { width: 100%; min-width: 0; }
 .assets-collapsible-panel > .top-row > .icon-badge { display: none; }
 .assets-collapsible-panel .implementation-section-toggle > svg { flex-shrink: 0; }
+
+.deal-attachments {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  min-width: 0;
+}
+.deal-attachment-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 0;
+}
+.deal-attachment-row > :first-child {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.deal-attachment-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

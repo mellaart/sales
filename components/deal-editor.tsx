@@ -1,4 +1,5 @@
 "use client";
+import DealAttachments from "@/components/deal-attachments";
 
 import { createSaveQueue } from "@/lib/save-queue";
 
@@ -11,6 +12,7 @@ import type { ImplementationModuleOrder } from "@/lib/implementation-order";
 import type { CreatedModuleOrder } from "@/lib/implementation-order-batch";
 import { getDealRelationId } from "@/lib/deal-relation";
 import DealImplementationDetails from "@/components/deal-implementation-details";
+import { getMiscellaneousOrderLines } from "@/lib/implementation-order";
 import DealFulfillmentPanel from "@/components/deal-fulfillment-panel";
 
 import Link from "next/link";
@@ -1516,6 +1518,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       formData.set("customerName", customerName);
       formData.set("contactName", contactName);
       formData.set("approvalUrl", approval.publicUrl);
+      formData.set("dealId", dealId);
       formData.set("attachment", attachment);
 
       const response = await fetch(
@@ -2151,6 +2154,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                           <strong className="expansion-line-title">{line.quantity}x {line.label}</strong>
                           <span className="expansion-line-meta">
                             {line.group} · {getExpansionCadenceLabel(line)}
+                            {line.group === "Diversen" ? ` · Artikel ${line.miscellaneousKind === "development" ? "390" : line.miscellaneousKind === "consultancy" ? "389" : "782"}` : ""}
                             {line.note ? ` · ${line.note}` : ""}
                           </span>
                         </div>
@@ -2160,6 +2164,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                   </div>
                 </div>
 
+                <DealAttachments dealId={dealId} />
                 <div className="section">
                   <div className="section-title"><MapPin size={16} /> Reiskosten</div>
                   <div className="calculator-module-grid travel-toggle-grid">
@@ -2910,7 +2915,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
           </section>
         ) : null}
 
-        {!implementation ? <DealFulfillmentPanel isUpselling={isAssetsExpansionDeal} dealId={dealId} accepted={Boolean(acceptedAt)} amount={implementationTotal} canOrder={canManageImplementation} administrationName={assetOverview?.administrationName} startDate={assetOverview?.plannedGoLiveDate} onSaved={()=>void refreshDealAssets()} /> : null}
+        {!implementation ? <DealFulfillmentPanel isUpselling={isAssetsExpansionDeal} dealId={dealId} accepted={Boolean(acceptedAt)} amount={implementationTotal} hasMiscellaneousLines={getMiscellaneousOrderLines({ assetsExpansion }).length > 0} canOrder={canManageImplementation} administrationName={assetOverview?.administrationName} startDate={assetOverview?.plannedGoLiveDate} onSaved={()=>void refreshDealAssets()} /> : null}
         {(
           <section className="card panel customer-intake-panel">
             <div className="top-row customer-intake-heading">

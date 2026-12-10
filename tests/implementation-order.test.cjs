@@ -114,3 +114,29 @@ test('the quoted day rate is retained when current pricing changes',()=>{
  const value=moduleDeal([setup('Kassa',720,true)],50,{implementationDayRate:720});
  assert.equal(moduleOrders(value,[],[],900)[0].travelAmount,50);
 });
+
+for (const [kind, article] of [['development',390],['consultancy',389]]) {
+ test(`${kind}: only the described miscellaneous line uses article ${article}, even when free`,()=>{
+  for(const amount of [0,240]) {
+   const miscellaneous={group:'Diversen',label:'Afgesproken werkzaamheden\nInclusief oplevering',quantity:1,cadence:'once',amount,miscellaneousKind:kind};
+   const orders=moduleOrders(moduleDeal([setup('Kassa',720,true),miscellaneous],100,{extraTravelVisits:1}));
+   assert.deepEqual(orders.map(order=>order.lines.map(line=>line.article)),[[782,204],[article],[204]]);
+   assert.equal(orders[1].lines[0].price,String(amount));
+   assert.equal(orders[1].lines[0].description,miscellaneous.label);
+   assert.equal(orders.reduce((sum,order)=>sum+order.totalAmount,0),820+amount);
+   const only=moduleOrders(moduleDeal([miscellaneous]));
+   assert.equal(only.length,1);assert.equal(only[0].lines[0].article,article);assert.equal(only[0].lines[0].price,String(amount));
+  }
+ });
+}
+test('empty miscellaneous descriptions create no zero-price order and legacy quotes retain article 782',()=>{
+ const misc={group:'Diversen',label:'  ',quantity:1,cadence:'once',amount:0,miscellaneousKind:'development'};
+ assert.deepEqual(moduleOrders(moduleDeal([misc])),[]);
+ assert.equal(moduleOrders(moduleDeal([{...misc,label:'Legacy work',amount:50,miscellaneousKind:undefined}]))[0].lines[0].article,782);
+ assert.deepEqual(moduleOrders(moduleDeal([])),[]);
+});
+test('same descriptions on implementation and miscellaneous lines retain separate articles',()=>{
+ const orders=moduleOrders(moduleDeal([setup('Maatwerk',100,false),{group:'Diversen',label:'Maatwerk',quantity:1,cadence:'once',amount:50,miscellaneousKind:'development'}]));
+ assert.deepEqual(orders.map(order=>order.lines[0].article),[782,390]);
+ assert.deepEqual(orders.map(order=>order.totalAmount),[100,50]);
+});

@@ -156,6 +156,18 @@ export function getImplementationOrderBreakdown(
   };
 }
 
+/** Explicit choices only: old quotes retain their original article mapping. */
+export function getMiscellaneousOrderLines(calculatorInputs: unknown) {
+  const expansion = objectValue(objectValue(calculatorInputs).assetsExpansion);
+  return arrayValue(expansion.lines).map(objectValue).flatMap(line => {
+    if (line.group !== "Diversen" || line.cadence !== "once" || finiteNumber(line.quantity) <= 0
+      || typeof line.label !== "string" || !line.label.trim()
+      || (line.miscellaneousKind !== "development" && line.miscellaneousKind !== "consultancy")) return [];
+    return [{ description: line.label.trim(), amount: roundCurrency(Math.max(0, finiteNumber(line.amount))),
+      articleId: line.miscellaneousKind === "development" ? 390 : 389 }];
+  });
+}
+
 export type OrderModuleConfig = {
   key: string;
   name: string;
@@ -188,7 +200,8 @@ export function getImplementationModuleOrders(
   implementationDayRate = 720,
 ): ImplementationModuleOrder[] {
   const total = getImplementationOrderBreakdown(deal);
-  if (total.totalAmount <= 0) return [];
+  const miscellaneousLines = getMiscellaneousOrderLines(deal.calculator_inputs);
+  if (total.totalAmount <= 0 && miscellaneousLines.length === 0) return [];
   const inputs = objectValue(deal.calculator_inputs);
   const expansion = objectValue(inputs.assetsExpansion);
   const storedModules = arrayValue(deal.modules).map(objectValue);
@@ -198,15 +211,15 @@ export function getImplementationModuleOrders(
     const fallback = catalog.find(row => (key && row.key === key) || (stored?.key && row.key === stored.key) || normalized(row.name) === normalized(name));
     return { ...fallback, ...stored };
   };
-  const parts: Array<{ name: string; amount: number; requiresTravel: boolean; travelWeight: number }> = [];
-  const add = (name: string, amount: number, requiresTravel: boolean) => {
-    if (amount <= 0) return;
-    const existing = parts.find(part => normalized(part.name) === normalized(name));
+  const parts: Array<{ name: string; amount: number; requiresTravel: boolean; travelWeight: number; articleId: number }> = [];
+  const add = (name: string, amount: number, requiresTravel: boolean, articleId = IMPLEMENTATION_ARTICLE_ID) => {
+    if (amount <= 0 && articleId === IMPLEMENTATION_ARTICLE_ID) return;
+    const existing = parts.find(part => part.articleId === articleId && normalized(part.name) === normalized(name));
     if (existing) {
       existing.amount = roundCurrency(existing.amount + amount);
       existing.travelWeight += requiresTravel ? amount : 0;
       existing.requiresTravel ||= requiresTravel;
-    } else parts.push({ name, amount: roundCurrency(amount), requiresTravel, travelWeight: requiresTravel ? amount : 0 });
+    } else parts.push({ name, amount: roundCurrency(amount), requiresTravel, travelWeight: requiresTravel ? amount : 0, articleId });
   };
   if (Array.isArray(expansion.lines)) {
     for (const value of expansion.lines) {
@@ -245,6 +258,7 @@ export function getImplementationModuleOrders(
       add(name, amount, row.requiresTravel === true);
     }
   }
+  for (const line of miscellaneousLines) add(line.description, line.amount, false, line.articleId);
   if (!parts.length) {
     const description = Array.isArray(expansion.lines)
       ? getImplementationOrderDescription(deal.package_name, inputs, deal.modules)
@@ -289,17 +303,17 @@ export function getImplementationModuleOrders(
     const cumulativeTravel = travelForWeight(cumulativeWeight);
     const travelAmount = roundCurrency(cumulativeTravel - allocatedTravel);
     allocatedTravel = cumulativeTravel;
-    return makeModuleOrder(total, `Implementatie ${part.name}`, part.amount, travelAmount, part.requiresTravel);
+    return makeModuleOrder(total, part.articleId === IMPLEMENTATION_ARTICLE_ID ? `Implementatie ${part.name}` : part.name, part.amount, travelAmount, part.requiresTravel, part.articleId);
   });
   if (extraTravel > 0) orders.push(makeModuleOrder(total, "Reiskosten extra bezoeken", 0, extraTravel, true));
   return orders;
 }
 
-function makeModuleOrder(total: ImplementationOrderBreakdown, description: string, implementationAmount: number, travelAmount: number, requiresTravel: boolean): ImplementationModuleOrder {
+function makeModuleOrder(total: ImplementationOrderBreakdown, description: string, implementationAmount: number, travelAmount: number, requiresTravel: boolean, articleId = IMPLEMENTATION_ARTICLE_ID): ImplementationModuleOrder {
   // Quantity 1 and the exact module travel amount prevent rounding differences in billing.
   const travelQuantity = travelAmount > 0 ? 1 : 0;
   const lines: ImplementationModuleOrder["lines"] = [];
-  if (implementationAmount > 0) lines.push({ sortOrder: 1, article: IMPLEMENTATION_ARTICLE_ID, quantity: "1", unit: "st", description, headerText: description, remark: "", price: String(implementationAmount) });
+  if (implementationAmount > 0 || articleId !== IMPLEMENTATION_ARTICLE_ID) lines.push({ sortOrder: 1, article: articleId, quantity: "1", unit: "st", description, headerText: description, remark: "", price: String(implementationAmount) });
   if (travelAmount > 0 && total.travelArticleId) lines.push({ sortOrder: lines.length + 1, article: total.travelArticleId, quantity: "1", unit: "st", description: `Reiskosten - Regio ${total.travelRegion}`, headerText: description, remark: "", price: String(travelAmount) });
   return { ...total, description, reference: description, implementationAmount, travelAmount,
     totalAmount: roundCurrency(implementationAmount + travelAmount), travelQuantity, travelPricePerUnit: travelAmount, requiresTravel, lines };

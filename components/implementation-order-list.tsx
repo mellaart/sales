@@ -6,7 +6,8 @@ export function ImplementationOrderPreview({ orders }: { orders: ImplementationM
     <strong>{orders.length} afzonderlijke verkooporder{orders.length === 1 ? "" : "s"}</strong>
     <ul>{orders.map((order, index) => <li key={index}>
       <strong>{order.reference}</strong>: {euro.format(order.totalAmount)}
-      <div>Implementatie: {euro.format(order.implementationAmount)} · {order.travelAmount > 0
+      <div>Artikel{order.lines.length === 1 ? "" : "en"}: {order.lines.map(line => line.article).join(", ")}</div>
+      <div>Werkzaamheden: {euro.format(order.implementationAmount)} · {order.travelAmount > 0
         ? `Reiskosten: ${euro.format(order.travelAmount)}`
         : order.requiresTravel ? "Geen reiskosten in deze offerte" : "Geen reiskosten: uitvoering op afstand"}</div>
     </li>)}</ul>

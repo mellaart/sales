@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getImplementationOrderBreakdown, getImplementationModuleOrders } from "@/lib/implementation-order";
+import { getMiscellaneousOrderLines, getImplementationOrderBreakdown, getImplementationModuleOrders } from "@/lib/implementation-order";
 import { requireLocalUser } from "@/lib/local-auth";
 import { query } from "@/lib/local-db";
 import { executeLocalTableQuery } from "@/lib/local-table";
@@ -130,7 +130,7 @@ export async function POST(
     }
 
     const breakdown = getImplementationOrderBreakdown(deal);
-    if (breakdown.totalAmount <= 0) {
+    if (breakdown.totalAmount <= 0 && !getMiscellaneousOrderLines(deal.calculator_inputs).length) {
       return jsonResponse({ error: "Het implementatiebedrag in de deal is € 0,00." }, 409);
     }
     if (breakdown.travelAmount > 0 && (!breakdown.travelRegion || !breakdown.travelArticleId)) {

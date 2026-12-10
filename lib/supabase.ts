@@ -31,6 +31,7 @@ export type ProfileRecord = {
 };
 
 export type AssetExpansionLine = {
+  miscellaneousKind?: "consultancy" | "development";
   moduleKey?: string;
   requiresTravel?: boolean;
   group: string;

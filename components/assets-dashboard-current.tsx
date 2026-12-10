@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Boxes, Building2, ChevronRight, FileText, Hash, Mail, MapPin, Search, Sparkles, UserRound } from "lucide-react";
 import { getPackageAdministrationNames, getAdministrationAssets } from "@/lib/asset-administrations";
+import { PendingAttachmentPicker } from "@/components/deal-attachments";
+import { uploadDealAttachments, type PendingDealAttachment } from "@/lib/deal-attachments";
 import AssetsSection from "@/components/assets-section";
 import { NumberStepper } from "@/components/number-stepper";
 import { useAuth } from "@/components/auth-provider";
@@ -659,6 +661,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const [offerGuidance, setOfferGuidance] = useState("");
   const [miscellaneousDescription, setMiscellaneousDescription] = useState("");
   const [miscellaneousPrice, setMiscellaneousPrice] = useState("");
+  const [miscellaneousKind, setMiscellaneousKind] = useState<"consultancy" | "development">("consultancy");
+  const [miscellaneousAttachments, setMiscellaneousAttachments] = useState<PendingDealAttachment[]>([]);
+  const [attachmentDealId, setAttachmentDealId] = useState<string | null>(null);
   const [extraTravelVisits, setExtraTravelVisits] = useState(0);
   const [implementationAdjustment, setImplementationAdjustment] = useState(0);
   const [transferStatus, setTransferStatus] = useState("");
@@ -836,7 +841,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     () => formatMiscellaneousOfferText(miscellaneousDescription),
     [miscellaneousDescription],
   );
-  const hasMiscellaneousOfferItem = Boolean(miscellaneousOfferText) && miscellaneousAmount > 0;
+  const hasMiscellaneousOfferItem = Boolean(miscellaneousOfferText);
   const administrationPrice = offerPackage ? EXTRA_ADMINISTRATION_MONTHLY_PRICES[offerPackage.key] : NaN;
   const administrationPriceValid = Number.isFinite(administrationPrice) && administrationPrice >= 0;
   const administrationLines = useMemo(() => offerPackage && extraAdministrations > 0 && administrationPriceValid
@@ -993,6 +998,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     if (hasMiscellaneousOfferItem) {
       lines.push({
         group: "Diversen",
+        miscellaneousKind,
         label: miscellaneousOfferText,
         quantity: 1,
         cadence: "once",
@@ -1020,6 +1026,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     missingSupportMonthlyTotal,
     miscellaneousAmount,
     miscellaneousOfferText,
+    miscellaneousKind,
     moduleMonthlyDelta,
     offerPackage,
     packageChangeDirection,
@@ -1247,6 +1254,15 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
         return;
       }
 
+      if (!pinQuote && miscellaneousAttachments.length) {
+        setAttachmentDealId(result.deal.id);
+        try {
+          await uploadDealAttachments(result.deal.id, miscellaneousAttachments);
+        } catch (error) {
+          setTransferStatus(`De deal is opgeslagen, maar niet alle bijlagen zijn geüpload. ${error instanceof Error ? error.message : "Probeer de upload opnieuw."}`);
+          return;
+        }
+      }
       setTransferStatus(result.warning ?? "Uitbreidingen zijn doorgestuurd naar Deals.");
       router.push(`/deals/${result.deal.id}`);
     } catch (error) {
@@ -1478,7 +1494,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <button
               type="button"
               className="primary-button"
-              disabled={transferBusy || needsAdministration || loadingAssets || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
+              disabled={Boolean(attachmentDealId) || transferBusy || needsAdministration || loadingAssets || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
               onClick={() => void handleSendExpansionsToDeals()}
             >
               <FileText size={16} />
@@ -1505,6 +1521,15 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
         ) : null}
 
         {transferStatus ? <div className="save-status">{transferStatus}</div> : null}
+        {attachmentDealId ? <div className="button-row">
+          <button type="button" className="button secondary" disabled={transferBusy} onClick={async () => {
+            setTransferBusy(true);
+            try { await uploadDealAttachments(attachmentDealId, miscellaneousAttachments); router.push(`/deals/${attachmentDealId}`); }
+            catch (error) { setTransferStatus(error instanceof Error ? error.message : "Bijlagen uploaden mislukt."); }
+            finally { setTransferBusy(false); }
+          }}>Bijlagen opnieuw uploaden</button>
+          <a href={`/deals/${attachmentDealId}`}>Opgeslagen deal openen</a>
+        </div> : null}
       </section>
     );
   }
@@ -2074,7 +2099,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div>
               <div className="eyebrow">Offerte</div>
               <h2 className="headline">{toggle}</h2>
-              <p className="subtext">Voeg een losse eenmalige kostenpost toe, bijvoorbeeld ontwikkelkosten of maatwerk.</p>
+              <p className="subtext">Voeg een losse eenmalige kostenpost toe, bijvoorbeeld ontwikkelkosten of maatwerk. Met een omschrijving mag de prijs ook € 0 zijn.</p>
             </div>
             <div className="icon-badge"><FileText size={26} /></div>
           </div>)}>
@@ -2083,13 +2108,20 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div className="empty-state">Kies eerst een relatie om een losse kostenpost aan de offerte toe te voegen.</div>
           ) : (
             <div className={styles.miscellaneousOfferGrid}>
+              <div className={styles.miscellaneousDescription}>
+                <div className={styles.miscellaneousChoices} role="group" aria-label="Soort werkzaamheden">
+                  <button type="button" className={`button ${miscellaneousKind === "development" ? "" : "secondary"}`} aria-pressed={miscellaneousKind === "development"} onClick={() => setMiscellaneousKind("development")}>Ontwikkeling</button>
+                  <button type="button" className={`button ${miscellaneousKind === "consultancy" ? "" : "secondary"}`} aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
+                  <span className="subtext">Verkooporderartikel: {miscellaneousKind === "development" ? "390 · Smart Trade ontwikkeling" : "389 · Smart Trade consultancy"}</span>
+                </div>
+              </div>
               <label className={`input-wrap ${styles.miscellaneousDescription}`}>
                 <span className="input-label">Omschrijving</span>
                 <textarea
                   className="textarea"
                   value={miscellaneousDescription}
                   onChange={(event) => setMiscellaneousDescription(event.target.value)}
-                  placeholder="Bijv. 3 dagen ontwikkelkosten\n\nBeschrijf hier wat wordt ontwikkeld of geleverd."
+                  placeholder={"Bijv. 3 dagen ontwikkelkosten\n\nBeschrijf hier wat wordt ontwikkeld of geleverd."}
                   rows={10}
                 />
               </label>
@@ -2119,6 +2151,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                   {extraTravelVisits > 0 && !includeTravelCosts ? " — reiskosten staan uit." : ""}
                 </span>
               </label>
+              <div className={styles.miscellaneousDescription}>
+                <PendingAttachmentPicker value={miscellaneousAttachments} onChange={setMiscellaneousAttachments} disabled={transferBusy || Boolean(attachmentDealId)} />
+              </div>
               <div className={styles.miscellaneousOfferTotal}>
                 <span>Eenmalige kosten</span>
                 <strong>{euro.format(miscellaneousAmount)}</strong>

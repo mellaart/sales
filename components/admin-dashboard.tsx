@@ -749,7 +749,7 @@ export default function AdminDashboard() {
       <div className="page-shell">
         <div className="container">
           <section className="card panel">
-            <h1>Admin laden</h1>
+            <h1>Gebruikers laden</h1>
             <p className="subtext">Je sessie en rechten worden gecontroleerd.</p>
           </section>
         </div>
@@ -776,7 +776,7 @@ export default function AdminDashboard() {
         <header className="brand-hero card">
           <div>
             <div className="brand-mark">Smart Trade</div>
-            <h1>Admin en rollen</h1>
+            <h1>Gebruikers en rollen</h1>
             <p>Voeg collega&apos;s toe en beheer hun toegang binnen Smart Trade.</p>
           </div>
 
@@ -937,7 +937,7 @@ export default function AdminDashboard() {
 
           <div className="save-status">
             {roleTabStatus ||
-              "Wijzig een selectie om de rechten voor Calculator, Deals, Assets, Implementatie, Testen, Prijzen, Werkzaamheden, Mailchimp en Admin per rol te beheren."}
+              "Wijzig een selectie om de rechten voor Calculator, Deals, Assets, Implementatie, Testen, Prijzen, Werkzaamheden, Mailchimp en Gebruikers per rol te beheren."}
           </div>
         </section>
 

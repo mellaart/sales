@@ -1,5 +1,5 @@
-import AdminDashboard from "@/components/admin-dashboard";
+import { permanentRedirect } from "next/navigation";
 
 export default function AdminPage() {
-  return <AdminDashboard />;
+  permanentRedirect("/gebruikers");
 }

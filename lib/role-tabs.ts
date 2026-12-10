@@ -60,7 +60,7 @@ export const APP_TABS: AppTabConfig[] = [
   { key: "worldlineMcc", label: "Pin MCC", href: "/worldline-mcc", pathPrefix: "/worldline-mcc" },
   { key: "workActivities", label: "Werkzaamheden", href: "/werkzaamheden", pathPrefix: "/werkzaamheden" },
   { key: "mailchimp", label: "Mailchimp", href: "/mailchimp", pathPrefix: "/mailchimp" },
-  { key: "admin", label: "Admin", href: "/admin", pathPrefix: "/admin" },
+  { key: "admin", label: "Gebruikers", href: "/gebruikers", pathPrefix: "/gebruikers" },
 ];
 
 export const ROLE_TAB_ACCESS: RoleTabAccessMap = {

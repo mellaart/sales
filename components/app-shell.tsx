@@ -205,7 +205,7 @@ export function AppShellHeader() {
   const pinMenuActive = pinMenuTabs.some((tab) => (
     tab.key === "worldline" ? (pathname === "/worldline" || pathname === "/worldline/offerte" || pathname === "/worldline/testen" || pathname === "/retourpinnen") : pathname.startsWith(tab.pathPrefix)
   ));
-  const adminMenuActive = adminMenuTabs.some((tab) => pathname.startsWith(tab.pathPrefix));
+  const adminMenuActive = pathname.startsWith("/admin/") || adminMenuTabs.some((tab) => pathname.startsWith(tab.pathPrefix));
 
   const handleLogout = async () => {
     if (loggingOut) return;

@@ -1515,8 +1515,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
           </div>
         </header>
 
-        {!pinQuote ? renderTransferActionPanel() : null}
-
         <section className={`card panel ${styles.assetsSearchPanel}`}>
           <div className="top-row">
             <div>

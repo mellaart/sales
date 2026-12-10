@@ -374,7 +374,7 @@ export default function HomeDashboard() {
           <Link href="/calculator" className="dashboard-action-card">
             <div className="stat-icon"><Calculator size={18} /></div>
             <div>
-              <strong>Nieuwe offerte</strong>
+              <strong>Nieuwe klant</strong>
               <span>Start direct een nieuwe calculatorberekening</span>
             </div>
           </Link>

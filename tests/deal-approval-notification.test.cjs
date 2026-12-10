@@ -27,6 +27,11 @@ test('approval notifications survive mail failures, retry and avoid concurrent d
     assert.match(Buffer.from(message.split('\r\n\r\n')[1].replace(/\s/g,''),'base64').toString(),/Klant: Voorbeeld BV/);
     assert.deepEqual(await notifications.deliverPendingApprovalNotifications(),{sent:0,failed:0});
     assert.equal(sends,1);
+    await db.query('insert into app_settings values ($1,$2,now())', ['deal-approval-notification:telephone:approval:1', JSON.stringify({status:'pending',method:'telephone_override',reason:'Klant bevestigt morgen',quoteTitle:'Uitbreiding',dealId:'deal',customerName:'Voorbeeld BV',name:'Consultant',email:'consultant@example.test',acceptedAt:'2026-09-16T09:05:00Z'})]);
+    assert.deepEqual(await notifications.deliverPendingApprovalNotifications(),{sent:1,failed:0});
+    assert.match(message,/To: Jesper@smarttrade.nl/);
+    const body=Buffer.from(message.split('\r\n\r\n')[1].replace(/\s/g,''),'base64').toString();
+    assert.match(body,/Reden: Klant bevestigt morgen/); assert.match(body,/deals\/deal/); assert.match(body,/Naam: Consultant/);
   } finally { await db.close(); }
 });
 
@@ -40,6 +45,7 @@ test('acceptance saves both statuses and durable mail before attempting delivery
     let deliveryCalls=0;
     const approvalModule = load('lib/deal-approval-server.ts',{
       '@/lib/local-auth':{},
+      '@/lib/protected-admin':{isProtectedAdminEmail:()=>false},
       '@/lib/local-db':{query:(sql,args)=>db.query(sql,args),withTransaction: callback=>db.transaction(tx=>callback(tx))},
       '@/lib/development-lines':development,
       '@/lib/admin-tool-licenses':{...load('lib/admin-tool-licenses.ts', {'@/lib/local-db':{},'@/lib/deal-relation':load('lib/deal-relation.ts'),'@/lib/smart-trade-api':{}}),syncLicenseIncreases:async()=>{}},

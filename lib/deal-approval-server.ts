@@ -1,3 +1,4 @@
+import { isProtectedAdminEmail } from "@/lib/protected-admin";
 import { queueLicenseIncrease, syncLicenseIncreases } from "@/lib/admin-tool-licenses";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { canReadAllDeals, isLocalAdmin, type LocalUser } from "@/lib/local-auth";
@@ -666,7 +667,11 @@ export async function getDealApprovalForActor(
   return { approval: toSummary(request, approval) } as const;
 }
 
-export async function recordTelephoneDealApproval(dealId: string, actor: Actor) {
+export async function recordTelephoneDealApproval(dealId: string, actor: Actor, suppliedReason = "") {
+  const exempt = isProtectedAdminEmail(actor.user.email);
+  const reason = exempt ? "" : suppliedReason.trim();
+  if (!exempt && (!reason || reason.length > 4000)) throw new Error("Een reden is verplicht (maximaal 4000 tekens).");
+  let notificationKey: string | null = null;
   const accepted = await withTransaction(async client => {
     // Same lock order as online approval: approval first, then deal.
     const current = await client.query<DealApprovalRow>("select * from public.deal_approvals where deal_id = $1 for update", [dealId]);
@@ -695,9 +700,23 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor) 
       "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
       [`deal-telephone-approval:${approval.id}:${approval.token_version}`, JSON.stringify({method:"telephone",dealId,recordedBy:actor.user.id,recordedByName:recorder,recordedAt:approval.accepted_at,snapshotHash:approval.snapshot_hash})],
     );
+    if (!exempt) {
+      notificationKey = `deal-approval-notification:telephone:${approval.id}:${approval.token_version}`;
+      await client.query(
+        "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
+        [notificationKey, JSON.stringify({status:"pending",method:"telephone_override",dealId,customerName:deal.customer_name,quoteTitle:deal.quote_title,acceptedAt:approval.accepted_at,name:recorder,email:actor.user.email,reason})],
+      );
+    }
+    await client.query(
+      `insert into public.audit_log(actor_id,actor_name,actor_email,action,entity_type,entity_id,entity_label,changed_fields,changes)
+       values ($1,$2,$3,'telephone_approval','deals',$4,$5,$6,$7::jsonb)`,
+      [actor.user.id,recorder,actor.user.email,dealId,deal.customer_name || deal.quote_title || dealId,
+        reason ? ["telephone_approval_reason"] : [], JSON.stringify(reason ? {telephone_approval_reason:{before:null,after:reason}} : {})],
+    );
     await queueLicenseIncrease(client, deal);
     return updated.rows[0];
   });
+  if (notificationKey) await deliverPendingApprovalNotifications(notificationKey).catch(() => console.error("Melding telefonisch akkoord blijft in de wachtrij."));
   await syncLicenseIncreases(dealId).catch(() => console.error("Admintool-verwerking blijft in de wachtrij."));
   return accepted;
 }

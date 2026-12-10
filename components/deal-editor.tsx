@@ -872,12 +872,19 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   }
 
   async function handleTelephoneApproval() {
-    if (!canManageImplementation || manualApprovalBusy || acceptedAt) return;
-    if (!window.confirm(`Heeft ${customerName || "de klant"} telefonisch akkoord gegeven op deze opgeslagen offerte? Het akkoord wordt op jouw naam vastgelegd.`)) return;
+    if (!canEditDeal || manualApprovalBusy || acceptedAt) return;
+    let reason = "";
+    if (!isProtectedAdminEmail(user?.email)) {
+      const answer = window.prompt("Waarom ga je door zonder akkoord van de klant? De reden wordt gelogd en samen met de deal naar Jesper gestuurd.");
+      if (answer === null) return;
+      reason = answer.trim();
+      if (!reason || reason.length > 4000) { setStatus("Vul een reden in van maximaal 4000 tekens."); return; }
+    }
+    if (isProtectedAdminEmail(user?.email) && !window.confirm(`Heeft ${customerName || "de klant"} telefonisch akkoord gegeven op deze opgeslagen offerte? Het akkoord wordt op jouw naam vastgelegd.`)) return;
     setManualApprovalBusy(true);
     try {
       const response = await fetch(`/api/deals/${dealId}/telephone-approval`, {
-        method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({confirmed:true}),
+        method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({confirmed:true,reason}),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Akkoord opslaan mislukt.");
@@ -2647,13 +2654,13 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                     </button>
                   ) : null}
                 </div>
-                {canManageImplementation && !acceptedAt ? (
+                {canEditDeal && !acceptedAt ? (
                   <button type="button" className="primary-button deal-telephone-approval" disabled={manualApprovalBusy}
                     onClick={() => void handleTelephoneApproval()}>
                     <CheckCircle2 size={16} /> {manualApprovalBusy ? "Akkoord vastleggen..." : "Telefonisch akkoord vastleggen"}
                   </button>
                 ) : null}
-                {isNewCustomerDeal && !canManageImplementation && !acceptedAt ? (
+                {isNewCustomerDeal && !canEditDeal && !acceptedAt ? (
                   <label className="deal-manual-approval">
                     <input
                       type="checkbox"

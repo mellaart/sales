@@ -1,15 +1,16 @@
 import { query } from "@/lib/local-db";
 import { sendWithSendmail } from "@/lib/customer-intake-notification";
 
-type Notification = { dealId: string; customerName: string; acceptedAt: string; name: string; email: string };
+type Notification = { method?: string; reason?: string; quoteTitle?: string; dealId: string; customerName: string; acceptedAt: string; name: string; email: string };
 
 export function approvalNotificationMessage(input: Notification, recipient: string, sender: string) {
   const url = new URL(`/deals/${encodeURIComponent(input.dealId)}`, process.env.SALES_PUBLIC_URL || "https://sales.troublefree.nl").toString();
   const date = new Intl.DateTimeFormat("nl-NL", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Amsterdam" }).format(new Date(input.acceptedAt));
-  const content = ["Klant akkoord met offerte", "", `Klant: ${input.customerName || "Onbekende klant"}`, `Naam: ${input.name}`, `E-mailadres: ${input.email}`, `Akkoord op: ${date}`, "", `Bekijk de deal: ${url}`].join("\n");
+  const override = input.method === "telephone_override";
+  const content = [override ? "Doorgaan zonder akkoord van de klant" : "Klant akkoord met offerte", "", `Klant: ${input.customerName || "Onbekende klant"}`, `Naam: ${input.name}`, `E-mailadres: ${input.email}`, `Vastgelegd op: ${date}`, ...(override ? [`Offerte: ${input.quoteTitle || ""}`, "", `Reden: ${input.reason || ""}`] : []), "", `Bekijk de deal: ${url}`].join("\n");
   return [
     `From: Smart Trade Sales <${sender}>`, `To: ${recipient}`,
-    `Subject: =?UTF-8?B?${Buffer.from(`Offerte akkoord - ${input.customerName || "klant"}`).toString("base64")}?=`,
+    `Subject: =?UTF-8?B?${Buffer.from(`${override ? "Zonder klantakkoord" : "Offerte akkoord"} - ${input.customerName || "klant"}`).toString("base64")}?=`,
     `Date: ${new Date().toUTCString()}`, "MIME-Version: 1.0",
     'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "",
     Buffer.from(content).toString("base64").match(/.{1,76}/g)?.join("\r\n") || "", "",
@@ -35,7 +36,7 @@ export async function deliverPendingApprovalNotifications(onlyKey: string | null
     );
     if (!claim.rows[0]) continue;
     try {
-      await sendWithSendmail(process.env.SALES_SENDMAIL_PATH || "/usr/sbin/sendmail", sender, approvalNotificationMessage(claim.rows[0].payload, recipient, sender));
+      await sendWithSendmail(process.env.SALES_SENDMAIL_PATH || "/usr/sbin/sendmail", sender, approvalNotificationMessage(claim.rows[0].payload, claim.rows[0].payload.method === "telephone_override" ? "Jesper@smarttrade.nl" : recipient, sender));
       await query(`update public.app_settings set payload = (payload - 'error') || '{"status":"sent"}'::jsonb, updated_at = now() where key = $1`, [row.key]);
       sent++;
     } catch (error) {

@@ -957,7 +957,7 @@ export async function getRelationAssetSnapshot(_relationId: string | number, asO
 
   const availableStartDates = [...new Set(assets.map((asset) => asset.commissionedAt)
     .filter((date): date is string => Boolean(date) && Number.isFinite(Date.parse(date!)))
-    .map((date) => new Date(date).toISOString().slice(0, 10)))].sort();
+    .map((date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date(date))))].sort();
   assets = assets.filter((asset) => !isAssetDecommissioned(asset, now));
 
   const completeAssets: SmartTradeAssetRow[] = [];

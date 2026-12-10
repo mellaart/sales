@@ -90,3 +90,9 @@ test('a future reference date selects replacements without counting the old pack
 test('invalid reference dates are rejected', async () => {
  for(const asOf of ['2027-02-30','invalid','2027-1-1']) await assert.rejects(loadAssets([],{asOf}),/peildatum/);
 });
+
+test('start-date choices use Dutch calendar dates for UTC timestamps', async () => {
+ const result=await loadAssets([asset(1,null,{commissionedAt:'2027-02-28T23:00:00Z'})],{asOf:'2027-03-01'});
+ assert.deepEqual(result.availableStartDates,['2027-03-01']);
+ assert.equal(result.assets.length,1);
+});

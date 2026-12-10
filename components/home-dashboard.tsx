@@ -332,7 +332,7 @@ export default function HomeDashboard() {
           </div>
           <div className="brand-actions">
             <Link href="/calculator" className="primary-button"><Calculator size={16} /> Nieuwe klant</Link>
-            <Link href="/assets" className="primary-button"><Layers3 size={16} /> Nieuwe upselling</Link>
+            <Link href="/assets" className="primary-button"><Layers3 size={16} /> Nieuwe offerte</Link>
             <button type="button" className="secondary-button" onClick={() => void loadStats()}><RefreshCw size={16} /> Vernieuwen</button>
           </div>
         </header>

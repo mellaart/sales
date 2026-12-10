@@ -367,7 +367,7 @@ export default function HomeDashboard() {
           <Link href="/assets" className="dashboard-action-card">
             <div className="stat-icon"><Layers3 size={18} /></div>
             <div>
-              <strong>Assets bekijken</strong>
+              <strong>Nieuwe offerte</strong>
               <span>Uitbreidingen selecteren en doorzetten naar deals</span>
             </div>
           </Link>

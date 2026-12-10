@@ -78,13 +78,13 @@ test('future replacements only count from their commissioned date', async () => 
  assert.deepEqual(assets.map(a=>a.id),['2','3']);
 });
 
-test('a future reference date selects replacements without counting the old package', async () => {
+test('a from-date includes later starts and excludes assets ended by that date', async () => {
  const rows=[asset(1,'2027-01-01T00:00:00Z'),asset(2,null,{commissionedAt:'2027-01-01T00:00:00Z'}),
   asset(3,null,{commissionedAt:'2027-02-01T00:00:00Z'})];
  assert.deepEqual((await loadAssets(rows)).assets.map(a=>a.id),['1']);
  assert.deepEqual((await loadAssets(rows)).availableStartDates,['2027-01-01','2027-02-01']);
- assert.deepEqual((await loadAssets(rows,{asOf:'2027-01-01'})).assets.map(a=>a.id),['2']);
- assert.deepEqual((await loadAssets(rows,{asOf:'2027-01-01',included:true})).assets.map(a=>a.id),['2']);
+ assert.deepEqual((await loadAssets(rows,{asOf:'2027-01-01'})).assets.map(a=>a.id),['2','3']);
+ assert.deepEqual((await loadAssets(rows,{asOf:'2027-01-01',included:true})).assets.map(a=>a.id),['2','3']);
 });
 
 test('invalid reference dates are rejected', async () => {

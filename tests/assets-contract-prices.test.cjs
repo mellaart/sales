@@ -47,6 +47,14 @@ test('future assets use agreements and contract prices valid on the selected ref
  assert.equal(result.assets[0].contractPricing.monthly,85);
  assert.deepEqual(result.assets[0].modules.map(m=>m.active),[true,false]);
 });
+
+test('January from-date includes March assets and uses their March contract prices', async () => {
+ const rows=[asset(2525,[agreement(1,85,{startsAt:'2027-03-01'})],{commissionedAt:'2027-02-28T23:00:00Z'})];
+ const result=await fetchAssets(rows,{asOf:'2027-01-01',contract:{status:'active',startsAt:'2027-03-01'}});
+ assert.equal(result.assets.length,1);
+ assert.equal(result.assets[0].contractPricing.monthly,85);
+ assert.equal(result.assets[0].modules[0].active,true);
+});
 test('only current non-concept agreements count, including Amsterdam date-only boundaries', async () => {
   const rows = [asset(1, [agreement(1, 10, { startsAt: '2026-12-01', endsAt: '2026-12-01' }),
     agreement(2, 100, { startsAt: '2026-12-02' }), agreement(3, 100, { endsAt: '2026-11-30' }),

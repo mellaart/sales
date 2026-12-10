@@ -1423,7 +1423,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       setSelectedModuleKeys(applyModuleDependencies(getModuleKeysFromAssets(nextVisibleAssets, modules)));
       setSelectedCustomerPortalOptionKeys(getCustomerPortalKeysFromAssets(nextVisibleAssets, pricingConfig.customerPortalOptions));
 
-      if (nextAssets.length === 0) setAssetStatus(`Geen assets gevonden voor ${relation.name} op deze peildatum. Starten de assets later? Kies dan die startdatum hierboven.`);
+      if (nextAssets.length === 0) setAssetStatus(requestedAssetDate
+        ? `Geen assets gevonden voor ${relation.name} vanaf de gekozen datum.`
+        : `Geen actieve assets gevonden voor ${relation.name}. Kies een vanaf-datum om ook toekomstige assets te bekijken.`);
     } catch (error) {
       if (request !== relationRequestRef.current) return;
       setAssetStatus(error instanceof Error ? error.message : "Assets ophalen mislukt.");
@@ -1549,10 +1551,10 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
           {!pinQuote ? (
             <div className="stack-2" style={{ marginTop: 16 }}>
               <label className="input-wrap">
-                <span className="input-label">Peildatum assets</span>
+                <span className="input-label">Assets vanaf datum</span>
                 <input className="input" type="date" value={assetDate} onChange={(event) => setAssetDate(event.target.value)} />
               </label>
-              <p className="subtext">Laat leeg voor vandaag, of kies de toekomstige startdatum om een offerte te maken met de assets en contractprijzen die dan gelden.</p>
+              <p className="subtext">Laat leeg voor de huidige assets. Kies een datum om alle assets te zien die dan aanwezig zijn of later starten. Voor latere assets gebruiken we de contractprijs op hun startdatum.</p>
               {selectedRelation && availableAssetDates.length > 0 ? (
                 <label className="input-wrap">
                   <span className="input-label">Startdatum uit assetgegevens kiezen</span>
@@ -1570,9 +1572,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               {selectedRelation ? (
                 <>
                   <button type="button" className="secondary-button" disabled={loadingAssets} onClick={() => void handleSelectRelation(selectedRelation)}>
-                    {loadingAssets ? "Assets laden..." : "Assets op peildatum laden"}
+                    {loadingAssets ? "Assets laden..." : "Assets vanaf datum laden"}
                   </button>
-                  {!loadingAssets && !assetStatus ? <p className="subtext">Getoonde assets en contractprijzen: {loadedAssetDate ? loadedAssetDate.split("-").reverse().join("-") : "vandaag"}.</p> : null}
+                  {!loadingAssets && !assetStatus ? <p className="subtext">{loadedAssetDate ? `Assets vanaf ${loadedAssetDate.split("-").reverse().join("-")}, inclusief assets die later starten.` : "Getoonde assets en contractprijzen: vandaag."}</p> : null}
                 </>
               ) : null}
             </div>

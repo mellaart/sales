@@ -2103,7 +2103,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                   placeholder="Bijv. 2160,00"
                 />
               </label>
-              <label className="input-wrap">
+              <label className={`input-wrap ${styles.miscellaneousTravelVisits}`}>
                 <span className="input-label">Extra bezoeken (reiskosten)</span>
                 <input
                   className="input"
@@ -2112,7 +2112,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                   step={1}
                   value={extraTravelVisits}
                   onChange={(event) => setExtraTravelVisits(Math.max(0, Math.floor(Number(event.target.value) || 0)))}
-                  style={{ maxWidth: 160 }}
                 />
                 <span className="subtext">
                   Boven op de standaard reiskosten: {extraTravelVisits} × {euro.format(travelCostQuote?.pricePerDay ?? 0)}

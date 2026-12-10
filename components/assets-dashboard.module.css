@@ -501,7 +501,19 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(180px, 0.4fr);
   gap: 14px;
-  align-items: end;
+  align-items: start;
+}
+
+.miscellaneousTravelVisits {
+  justify-items: center;
+  text-align: center;
+  min-width: 0;
+}
+
+.miscellaneousTravelVisits input {
+  width: 100%;
+  max-width: 160px;
+  text-align: center;
 }
 
 .miscellaneousDescription {

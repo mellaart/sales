@@ -706,7 +706,7 @@ async function getCachedRelations(config: SmartTradeConfig, headers: Record<stri
       }
     }
 
-    const loadedRelations = Array.from(relations.values()).filter(isSoftwareRelation);
+    const loadedRelations = Array.from(relations.values());
     relationCache = {
       cacheKey,
       expiresAt: Date.now() + RELATION_CACHE_TTL_MS,
@@ -815,7 +815,7 @@ async function fetchRelationIncludedAssets(config: SmartTradeConfig, headers: Re
   return readIncludedAssets(json);
 }
 
-export async function searchRelations(term?: string) {
+export async function searchRelations(term?: string, includeNonSoftware = false) {
   const config = getConfig();
   const headers = getHeaders(config);
   const normalizedTerm = term?.trim().toLowerCase() ?? "";
@@ -823,13 +823,14 @@ export async function searchRelations(term?: string) {
   if (/^\d+$/.test(normalizedTerm)) {
     try {
       const relation = await getRelationById(normalizedTerm);
-      return isSoftwareRelation(relation) ? [relation] : [];
+      return includeNonSoftware || isSoftwareRelation(relation) ? [relation] : [];
     } catch {
       // Als het nummer geen relatie-ID is, zoeken we alsnog in de opgehaalde lijst.
     }
   }
 
-  const relations = await getCachedRelations(config, headers);
+  const relations = (await getCachedRelations(config, headers))
+    .filter((relation) => includeNonSoftware || isSoftwareRelation(relation));
   if (!normalizedTerm) return relations.slice(0, RELATION_MAX_RESULTS);
 
   return relations
@@ -890,7 +891,7 @@ function getContractMonthly(asset: SmartTradeAssetRow, contracts: Map<string, As
   return { monthly: Math.round((total + Number.EPSILON) * 100) / 100, agreementCount: agreements.length };
 }
 
-function mapAssetModules(asset: SmartTradeAssetRow) {
+function mapAssetModules(asset: SmartTradeAssetRow, now: number) {
   const agreements = getAssetAgreements(asset) ?? [];
   return agreements
     .filter((agreement) => agreement.id !== undefined && agreement.id !== null)
@@ -901,7 +902,7 @@ function mapAssetModules(asset: SmartTradeAssetRow) {
       return {
         id: String(agreement.id), name: moduleName,
         startsAt: agreement.startsAt ?? null, endsAt: agreement.endsAt ?? null,
-        active: !booleanValue(agreement.isConcept) && isWithinContractDates(agreement, Date.now()) === true,
+        active: !booleanValue(agreement.isConcept) && isWithinContractDates(agreement, now) === true,
       };
     });
 }
@@ -927,12 +928,17 @@ function mapAssetRow(asset: SmartTradeAssetRow, assetClasses: Map<string, string
     description: asset.description ?? null,
     serialNumber: asset.serialNumber ?? null,
     quantity: getAssetQuantity(asset),
-    modules: mapAssetModules(asset),
+    modules: mapAssetModules(asset, now),
     contractPricing: getContractMonthly(asset, contracts, now),
   };
 }
 
-export async function getAssetsWithModulesForRelation(_relationId: string | number) {
+export async function getAssetsWithModulesForRelation(_relationId: string | number, asOf?: string) {
+  if (asOf && (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(Date.parse(asOf))
+    || new Date(asOf).toISOString().slice(0, 10) !== asOf)) {
+    throw new Error("Ongeldige peildatum. Gebruik een geldige datum (JJJJ-MM-DD).");
+  }
+  const now = asOf ? Date.parse(`${asOf}T00:00:00Z`) : Date.now();
   const relationId = String(_relationId).trim();
   const config = getConfig();
   const headers = getHeaders(config);
@@ -945,7 +951,6 @@ export async function getAssetsWithModulesForRelation(_relationId: string | numb
     assets = await fetchRelationIncludedAssets(config, headers, relationId).catch(() => []);
   }
 
-  const now = Date.now();
   assets = assets.filter((asset) => !isAssetDecommissioned(asset, now));
 
   const completeAssets: SmartTradeAssetRow[] = [];

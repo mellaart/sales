@@ -70,6 +70,12 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const relationId = url.searchParams.get("relationId")?.trim();
+    const asOf = url.searchParams.get("asOf")?.trim() || undefined;
+
+    if (asOf && (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(Date.parse(asOf))
+      || new Date(asOf).toISOString().slice(0, 10) !== asOf)) {
+      return NextResponse.json({ error: "Ongeldige peildatum. Kies een geldige datum." }, { status: 400 });
+    }
 
     if (!relationId) {
       return NextResponse.json({ error: "relationId ontbreekt." }, { status: 400 });
@@ -82,11 +88,12 @@ export async function GET(request: Request) {
       );
     }
 
-    const assets = (await getAssetsWithModulesForRelation(relationId)).map(normalizePlannerAsset);
+    const assets = (await getAssetsWithModulesForRelation(relationId, asOf)).map(normalizePlannerAsset);
 
     return NextResponse.json(
       {
         assets,
+        asOf: asOf ?? null,
         totals: {
           assets: assets.length,
           activeModules: assets.reduce(

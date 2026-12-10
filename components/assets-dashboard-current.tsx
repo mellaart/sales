@@ -626,6 +626,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const modules = pricingConfig.modules;
   const supabase = getSupabaseClient();
   const [query, setQuery] = useState("");
+  const [assetDate, setAssetDate] = useState("");
+  const [loadedAssetDate, setLoadedAssetDate] = useState("");
   const [relations, setRelations] = useState<RelationOption[]>([]);
   const [selectedRelation, setSelectedRelation] = useState<RelationOption | null>(null);
   const [selectedAdministration, setSelectedAdministration] = useState("");
@@ -1315,7 +1317,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setImplementationAdjustment(0);
 
     try {
-      const response = await fetch(`/api/smart-trade/relations/search?query=${encodeURIComponent(query)}`);
+      const response = await fetch(`/api/smart-trade/relations/search?query=${encodeURIComponent(query)}&scope=all`);
       const json = await response.json();
 
       if (!response.ok) {
@@ -1333,6 +1335,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   }
 
   async function handleSelectRelation(relation: RelationOption) {
+    const requestedAssetDate = assetDate;
     const request = ++relationRequestRef.current;
     setSelectedRelation(relation);
     setAssetStatus("");
@@ -1366,7 +1369,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
 
     try {
       const [assetsResult, relationResult] = await Promise.allSettled([
-        fetch(`/api/smart-trade/assets/by-relation?relationId=${encodeURIComponent(relation.id)}`)
+        fetch(`/api/smart-trade/assets/by-relation?relationId=${encodeURIComponent(relation.id)}${requestedAssetDate ? `&asOf=${encodeURIComponent(requestedAssetDate)}` : ""}`)
           .then(async (response) => ({ response, json: await response.json() })),
         fetch(`/api/smart-trade/relations/${encodeURIComponent(relation.id)}`)
           .then(async (response) => {
@@ -1413,10 +1416,11 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       const nextAssets: AssetRecord[] = json.assets ?? [];
       const nextVisibleAssets = getVisibleAssets(pinQuote ? nextAssets : getAdministrationAssets(nextAssets, ""));
       setAssets(nextAssets);
+      setLoadedAssetDate(requestedAssetDate);
       setSelectedModuleKeys(applyModuleDependencies(getModuleKeysFromAssets(nextVisibleAssets, modules)));
       setSelectedCustomerPortalOptionKeys(getCustomerPortalKeysFromAssets(nextVisibleAssets, pricingConfig.customerPortalOptions));
 
-      if (nextAssets.length === 0) setAssetStatus(`Geen assets gevonden voor ${relation.name}.`);
+      if (nextAssets.length === 0) setAssetStatus(`Geen assets gevonden voor ${relation.name} op deze peildatum. Starten de assets later? Kies dan die startdatum hierboven.`);
     } catch (error) {
       if (request !== relationRequestRef.current) return;
       setAssetStatus(error instanceof Error ? error.message : "Assets ophalen mislukt.");
@@ -1538,6 +1542,24 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               {searching ? "Zoeken..." : "Zoeken"}
             </button>
           </form>
+
+          {!pinQuote ? (
+            <div className="stack-2" style={{ marginTop: 16 }}>
+              <label className="input-wrap">
+                <span className="input-label">Peildatum assets</span>
+                <input className="input" type="date" value={assetDate} onChange={(event) => setAssetDate(event.target.value)} />
+              </label>
+              <p className="subtext">Laat leeg voor vandaag, of kies de toekomstige startdatum om een offerte te maken met de assets en contractprijzen die dan gelden.</p>
+              {selectedRelation ? (
+                <>
+                  <button type="button" className="secondary-button" disabled={loadingAssets} onClick={() => void handleSelectRelation(selectedRelation)}>
+                    {loadingAssets ? "Assets laden..." : "Assets op peildatum laden"}
+                  </button>
+                  {!loadingAssets && !assetStatus ? <p className="subtext">Getoonde assets en contractprijzen: {loadedAssetDate ? loadedAssetDate.split("-").reverse().join("-") : "vandaag"}.</p> : null}
+                </>
+              ) : null}
+            </div>
+          ) : null}
 
           {relations.length > 0 ? (
             <div className={styles.relationResults}>

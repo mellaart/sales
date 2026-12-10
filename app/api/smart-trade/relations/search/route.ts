@@ -98,6 +98,7 @@ export async function GET(request: Request) {
     }
     const rawQuery = url.searchParams.get("query") ?? "";
     const query = rawQuery.trim();
+    const includeNonSoftware = url.searchParams.get("scope") === "all";
 
     if (query.length > MAX_QUERY_LENGTH) {
       return NextResponse.json(
@@ -106,11 +107,11 @@ export async function GET(request: Request) {
       );
     }
 
-    const cacheKey = getRelationSearchCacheKey(query);
+    const cacheKey = `${includeNonSoftware ? "all" : "software"}:${getRelationSearchCacheKey(query)}`;
     const cachedRelations = getCachedRelationSearch(cacheKey);
     if (cachedRelations) return createRelationSearchResponse(cachedRelations, "hit");
 
-    const relations = mapRelationSearchResults(await searchRelations(query));
+    const relations = mapRelationSearchResults(await searchRelations(query, includeNonSoftware));
     setCachedRelationSearch(cacheKey, relations);
 
     return createRelationSearchResponse(relations, "miss");

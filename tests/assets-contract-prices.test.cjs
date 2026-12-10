@@ -29,7 +29,7 @@ async function fetchAssets(rows, options = {}) {
   class FixedDate extends Date { static now() { return Date.parse(options.now ?? '2026-12-01T10:00:00Z'); } }
   new Function('module', 'exports', 'require', 'fetch', 'process', 'Date', compiled)(m, m.exports, () => ({}), fetch,
     { env: { SMART_TRADE_API_BASE_URL: 'https://test.invalid/v3/api', SMART_TRADE_COMPANY_KEY: 'test', SMART_TRADE_API_USER: 'test', SMART_TRADE_API_PASSWORD: 'test' } }, FixedDate);
-  return { assets: await m.exports.getAssetsWithModulesForRelation('1135'), calls };
+  return { assets: await m.exports.getAssetsWithModulesForRelation('1135', options.asOf), calls };
 }
 test('reads raw and enveloped agreements/articles, discounts and agreement quantity exactly once', async () => {
   const a = agreement(1, 25, { assetQuantity: '3', discountPercentage: '20', article: { description: 'Speciale prijs' } });
@@ -37,6 +37,15 @@ test('reads raw and enveloped agreements/articles, discounts and agreement quant
   assert.deepEqual(result.assets.map(a => a.contractPricing.monthly), [60, 0]);
   assert.deepEqual(result.assets.map(a => a.modules[0].name), ['Speciale prijs', 'Inbegrepen']);
   assert.equal(result.calls.filter(p => p.includes('/contracts/')).length, 1);
+});
+
+test('future assets use agreements and contract prices valid on the selected reference date', async () => {
+ const rows=[asset(2525,[agreement(1,85,{startsAt:'2027-01-01'}),agreement(2,95,{startsAt:'2027-02-01'})],{commissionedAt:'2027-01-01'})];
+ assert.equal((await fetchAssets(rows)).assets.length,0);
+ const result=await fetchAssets(rows,{asOf:'2027-01-01',contract:{status:'active',startsAt:'2027-01-01'}});
+ assert.equal(result.assets.length,1);
+ assert.equal(result.assets[0].contractPricing.monthly,85);
+ assert.deepEqual(result.assets[0].modules.map(m=>m.active),[true,false]);
 });
 test('only current non-concept agreements count, including Amsterdam date-only boundaries', async () => {
   const rows = [asset(1, [agreement(1, 10, { startsAt: '2026-12-01', endsAt: '2026-12-01' }),

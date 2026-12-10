@@ -12,7 +12,7 @@ const asset = (id, decommissionedAt, extra = {}) => ({
   contractAgreements: { data: [{ id: 10, endsAt: null }] }, ...extra,
 });
 
-async function loadAssets(rows, { now = boundary, included = false, details = {} } = {}) {
+async function loadAssets(rows, { now = boundary, included = false, details = {}, asOf } = {}) {
   const calls = [];
   const module = { exports: {} };
   const fetch = async (url) => {
@@ -34,7 +34,7 @@ async function loadAssets(rows, { now = boundary, included = false, details = {}
   new Function('module', 'exports', 'require', 'fetch', 'process', 'Date', compiled)(
     module, module.exports, () => ({}), fetch, process, FixedDate,
   );
-  return { assets: await module.exports.getAssetsWithModulesForRelation('42'), calls };
+  return { assets: await module.exports.getAssetsWithModulesForRelation('42', asOf), calls };
 }
 
 test('excludes decommissioned assets even with active contract rules; keeps null, missing and future dates', async () => {
@@ -76,4 +76,16 @@ test('future replacements only count from their commissioned date', async () => 
   asset(3,null,{commissionedAt:'2026-06-30T00:00:00Z'}),
  ]);
  assert.deepEqual(assets.map(a=>a.id),['2','3']);
+});
+
+test('a future reference date selects replacements without counting the old package', async () => {
+ const rows=[asset(1,'2027-01-01T00:00:00Z'),asset(2,null,{commissionedAt:'2027-01-01T00:00:00Z'}),
+  asset(3,null,{commissionedAt:'2027-02-01T00:00:00Z'})];
+ assert.deepEqual((await loadAssets(rows)).assets.map(a=>a.id),['1']);
+ assert.deepEqual((await loadAssets(rows,{asOf:'2027-01-01'})).assets.map(a=>a.id),['2']);
+ assert.deepEqual((await loadAssets(rows,{asOf:'2027-01-01',included:true})).assets.map(a=>a.id),['2']);
+});
+
+test('invalid reference dates are rejected', async () => {
+ for(const asOf of ['2027-02-30','invalid','2027-1-1']) await assert.rejects(loadAssets([],{asOf}),/peildatum/);
 });

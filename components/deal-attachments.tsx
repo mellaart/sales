@@ -16,11 +16,11 @@ export function PendingAttachmentPicker({ value, onChange, disabled = false }: {
       setError("");
       onChange([...value, ...files.map(file => ({ id: crypto.randomUUID(), file, fileName: file.name, fileSize: file.size, sendWithQuote: false }))]);
     }} />
-    <button type="button" className="button secondary" disabled={disabled} onClick={() => input.current?.click()}><Paperclip size={16} /> Bijlage toevoegen</button>
+    <button type="button" className="secondary-button" disabled={disabled} onClick={() => input.current?.click()}><Paperclip size={16} /> Bijlage toevoegen</button>
     {value.map(item => <div className="deal-attachment-row" key={item.id}>
       <span>{item.fileName}</span>
       <label><input type="checkbox" checked={item.sendWithQuote} disabled={disabled} onChange={event => onChange(value.map(row => row.id === item.id ? { ...row, sendWithQuote: event.target.checked } : row))} /> Meesturen met offerte</label>
-      <button type="button" className="button secondary" disabled={disabled} onClick={() => onChange(value.filter(row => row.id !== item.id))}>Verwijderen</button>
+      <button type="button" className="secondary-button" disabled={disabled} onClick={() => onChange(value.filter(row => row.id !== item.id))}>Verwijderen</button>
     </div>)}
     {error ? <p role="alert">{error}</p> : null}
   </div>;
@@ -63,10 +63,10 @@ export default function DealAttachments({ dealId }: { dealId: string }) {
     {attachments.map(item => <div className="deal-attachment-row" key={item.id}>
       <a href={`${endpoint}/${item.id}`} download>{item.fileName}</a>
       <label><input type="checkbox" checked={item.sendWithQuote} disabled={busy} onChange={event => void change(item.id, event.target.checked)} /> Meesturen met offerte</label>
-      <button type="button" className="button secondary" disabled={busy} onClick={() => void change(item.id)}>Verwijderen</button>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void change(item.id)}>Verwijderen</button>
     </div>)}
     <PendingAttachmentPicker value={pending} onChange={setPending} disabled={busy} />
-    {pending.length ? <button type="button" className="button" disabled={busy} onClick={async () => {
+    {pending.length ? <button type="button" className="primary-button" disabled={busy} onClick={async () => {
       setBusy(true); setError("");
       try { await uploadDealAttachments(dealId, pending); setPending([]); await reload(); }
       catch (error) { setError(error instanceof Error ? error.message : "Upload mislukt."); }

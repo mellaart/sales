@@ -1522,7 +1522,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
 
         {transferStatus ? <div className="save-status">{transferStatus}</div> : null}
         {attachmentDealId ? <div className="button-row">
-          <button type="button" className="button secondary" disabled={transferBusy} onClick={async () => {
+          <button type="button" className="secondary-button" disabled={transferBusy} onClick={async () => {
             setTransferBusy(true);
             try { await uploadDealAttachments(attachmentDealId, miscellaneousAttachments); router.push(`/deals/${attachmentDealId}`); }
             catch (error) { setTransferStatus(error instanceof Error ? error.message : "Bijlagen uploaden mislukt."); }
@@ -2110,8 +2110,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div className={styles.miscellaneousOfferGrid}>
               <div className={styles.miscellaneousDescription}>
                 <div className={styles.miscellaneousChoices} role="group" aria-label="Soort werkzaamheden">
-                  <button type="button" className={`button ${miscellaneousKind === "development" ? "" : "secondary"}`} aria-pressed={miscellaneousKind === "development"} onClick={() => setMiscellaneousKind("development")}>Ontwikkeling</button>
-                  <button type="button" className={`button ${miscellaneousKind === "consultancy" ? "" : "secondary"}`} aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
+                  <button type="button" className={miscellaneousKind === "development" ? "primary-button" : "secondary-button"} aria-pressed={miscellaneousKind === "development"} onClick={() => setMiscellaneousKind("development")}>Ontwikkeling</button>
+                  <button type="button" className={miscellaneousKind === "consultancy" ? "primary-button" : "secondary-button"} aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
                   <span className="subtext">Verkooporderartikel: {miscellaneousKind === "development" ? "390 · Smart Trade ontwikkeling" : "389 · Smart Trade consultancy"}</span>
                 </div>
               </div>

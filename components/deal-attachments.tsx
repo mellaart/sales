@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Paperclip } from "lucide-react";
 import { DEAL_ATTACHMENT_ACCEPT, DEAL_ATTACHMENT_MAX_COUNT, DEAL_ATTACHMENT_MAX_TOTAL, uploadDealAttachments, validateDealAttachment, type DealAttachment, type PendingDealAttachment } from "@/lib/deal-attachments";
 
-export function PendingAttachmentPicker({ value, onChange, disabled = false }: { value: PendingDealAttachment[]; onChange: (value: PendingDealAttachment[]) => void; disabled?: boolean }) {
+export function PendingAttachmentPicker({ value, onChange, disabled = false, actions, actionsClassName }: { value: PendingDealAttachment[]; onChange: (value: PendingDealAttachment[]) => void; disabled?: boolean; actions?: ReactNode; actionsClassName?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   return <div className="deal-attachments">
@@ -16,7 +16,10 @@ export function PendingAttachmentPicker({ value, onChange, disabled = false }: {
       setError("");
       onChange([...value, ...files.map(file => ({ id: crypto.randomUUID(), file, fileName: file.name, fileSize: file.size, sendWithQuote: false }))]);
     }} />
-    <button type="button" className="primary-button" disabled={disabled} onClick={() => input.current?.click()}><Paperclip size={16} /> Bijlage toevoegen</button>
+    <div className={actionsClassName}>
+      {actions}
+      <button type="button" className="primary-button" disabled={disabled} onClick={() => input.current?.click()}><Paperclip size={16} /> Bijlage toevoegen</button>
+    </div>
     {value.map(item => <div className="deal-attachment-row" key={item.id}>
       <span>{item.fileName}</span>
       <label><input type="checkbox" checked={item.sendWithQuote} disabled={disabled} onChange={event => onChange(value.map(row => row.id === item.id ? { ...row, sendWithQuote: event.target.checked } : row))} /> Meesturen met offerte</label>

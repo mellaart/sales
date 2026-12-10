@@ -2109,11 +2109,16 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
           ) : (
             <div className={styles.miscellaneousOfferGrid}>
               <div className={styles.miscellaneousDescription}>
-                <div className={styles.miscellaneousChoices} role="group" aria-label="Soort werkzaamheden">
-                  <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "development"} onClick={() => setMiscellaneousKind("development")}>Ontwikkeling</button>
-                  <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
-                  <span className="subtext">Verkooporderartikel: {miscellaneousKind === "development" ? "390 · Smart Trade ontwikkeling" : "389 · Smart Trade consultancy"}</span>
-                </div>
+                <PendingAttachmentPicker
+                  value={miscellaneousAttachments}
+                  onChange={setMiscellaneousAttachments}
+                  disabled={transferBusy || Boolean(attachmentDealId)}
+                  actionsClassName={styles.miscellaneousChoices}
+                  actions={<>
+                    <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "development"} onClick={() => setMiscellaneousKind("development")}>Ontwikkeling</button>
+                    <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
+                  </>}
+                />
               </div>
               <label className={`input-wrap ${styles.miscellaneousDescription}`}>
                 <span className="input-label">Omschrijving</span>
@@ -2151,9 +2156,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                   {extraTravelVisits > 0 && !includeTravelCosts ? " — reiskosten staan uit." : ""}
                 </span>
               </label>
-              <div className={styles.miscellaneousDescription}>
-                <PendingAttachmentPicker value={miscellaneousAttachments} onChange={setMiscellaneousAttachments} disabled={transferBusy || Boolean(attachmentDealId)} />
-              </div>
               <div className={styles.miscellaneousOfferTotal}>
                 <span>Eenmalige kosten</span>
                 <strong>{euro.format(miscellaneousAmount)}</strong>

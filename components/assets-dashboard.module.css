@@ -904,3 +904,8 @@
   outline: 2px solid #93c5fd;
   outline-offset: 3px;
 }
+
+.miscellaneousChoiceWarning {
+  color: var(--danger);
+  font-weight: 600;
+}

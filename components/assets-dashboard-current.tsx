@@ -1490,7 +1490,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
           <div>
             <div className="eyebrow">Deals</div>
             <h2 className="headline">{pinQuote ? "Offerte voorbereiden" : "Uitbreidingen doorzetten"}</h2>
-            <p className="subtext">{pinQuote ? "Sla de offerte op als deal. Daar kun je de offerte bekijken en de PDF downloaden." : transferHint}</p>
+            <p className={miscellaneousNeedsChoice ? styles.miscellaneousChoiceWarning : "subtext"}>{pinQuote ? "Sla de offerte op als deal. Daar kun je de offerte bekijken en de PDF downloaden." : transferHint}</p>
           </div>
 
           <div className={`brand-actions ${styles.transferActions}`}>
@@ -2125,7 +2125,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                     <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
                   </>}
                 />
-                {miscellaneousNeedsChoice ? <p id="miscellaneous-kind-required" className="subtext" role="alert">Selecteer Consultancy of Ontwikkeling voor deze omschrijving.</p> : null}
+                {miscellaneousNeedsChoice ? <p id="miscellaneous-kind-required" className={styles.miscellaneousChoiceWarning} role="alert">Selecteer Consultancy of Ontwikkeling voor deze omschrijving.</p> : null}
               </div>
               <label className={`input-wrap ${styles.miscellaneousDescription}`}>
                 <span className="input-label">Omschrijving</span>

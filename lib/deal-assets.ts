@@ -21,6 +21,7 @@ type PackageAssetClasses = {
     ten: number;
     extra: number;
     suiteMkb: number;
+    twinfield: number;
   };
 };
 
@@ -85,7 +86,7 @@ const PACKAGE_ASSET_CLASSES: Record<PackageKey, PackageAssetClasses> = {
       verhuur: 132,
       voorraad: 133,
     },
-    smartConnect: { one: 44, three: 46, five: 47, ten: 49, extra: 45, suiteMkb: 351 },
+    smartConnect: { one: 44, three: 46, five: 47, ten: 49, extra: 45, suiteMkb: 351, twinfield: 397 },
   },
   starter: {
     extraAdministration: 118,
@@ -122,7 +123,7 @@ const PACKAGE_ASSET_CLASSES: Record<PackageKey, PackageAssetClasses> = {
       verhuur: 146,
       voorraad: 147,
     },
-    smartConnect: { one: 87, three: 85, five: 84, ten: 82, extra: 86, suiteMkb: 350 },
+    smartConnect: { one: 87, three: 85, five: 84, ten: 82, extra: 86, suiteMkb: 350, twinfield: 396 },
   },
   basic: {
     extraAdministration: 115,
@@ -159,7 +160,7 @@ const PACKAGE_ASSET_CLASSES: Record<PackageKey, PackageAssetClasses> = {
       verhuur: 160,
       voorraad: 161,
     },
-    smartConnect: { one: 93, three: 91, five: 90, ten: 88, extra: 92, suiteMkb: 349 },
+    smartConnect: { one: 93, three: 91, five: 90, ten: 88, extra: 92, suiteMkb: 349, twinfield: 395 },
   },
   premium: {
     extraAdministration: 117,
@@ -198,7 +199,7 @@ const PACKAGE_ASSET_CLASSES: Record<PackageKey, PackageAssetClasses> = {
       voorraad: 175,
       prijsstaffels: 353,
     },
-    smartConnect: { one: 99, three: 97, five: 96, ten: 94, extra: 98, suiteMkb: 348 },
+    smartConnect: { one: 99, three: 97, five: 96, ten: 94, extra: 98, suiteMkb: 348, twinfield: 394 },
   },
   enterprise: {
     extraAdministration: 119,
@@ -237,7 +238,7 @@ const PACKAGE_ASSET_CLASSES: Record<PackageKey, PackageAssetClasses> = {
       voorraad: 189,
       prijsstaffels: 352,
     },
-    smartConnect: { one: 105, three: 103, five: 102, ten: 100, extra: 104, suiteMkb: 347 },
+    smartConnect: { one: 105, three: 103, five: 102, ten: 100, extra: 104, suiteMkb: 347, twinfield: 393 },
   },
 };
 

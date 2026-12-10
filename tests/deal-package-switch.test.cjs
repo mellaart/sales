@@ -17,6 +17,26 @@ test('Tuinkamer: six replacements and Contracts, matching dates and no terminate
  assert.equal(new Set(value.plan.items.map(i=>i.key)).size,7);
  assert.ok(value.plan.items.every(i=>i.name.startsWith('Smart Trade Basic')));
 });
+test('Schooten: Premium Twinfield is carried into Enterprise with the existing license',()=>{
+ const plan={packageKey:'enterprise',warnings:[],packageSwitch:{from:'premium',to:'enterprise'},items:[]};
+ const rows=[
+  {id:2585,assetClass:18,name:'Smart Trade Premium licentie (schooten)'},
+  {id:11634,assetClass:394,name:'Smart Trade Premium connect Twinfield (schooten)'},
+ ].map(row=>({...row,owner:3,commissionedAt:'2026-04-01',decommissionedAt:null,customFields:{administratie:'schooten'}}));
+ const value=pure.planPackageSwitch(plan,rows,3,'schooten','2027-01-01','administratie');
+ assert.deepEqual(value.sources.map(row=>row.id),[2585,11634]);
+ assert.deepEqual(value.plan.items.map(row=>row.assetClassId),[34,393]);
+ assert.equal(value.plan.items[1].name,'Smart Trade Enterprise connect Twinfield (schooten)');
+ assert.equal(value.plan.items[1].replacesAssetId,11634);
+ assert.equal(value.endDate,'2026-12-31');
+ assert.ok(rows.every(row=>row.decommissionedAt===null));
+});
+test('Twinfield keeps its connector type across all package switches',()=>{
+ const classes={lite:397,starter:396,basic:395,premium:394,enterprise:393};
+ for(const [from,source] of Object.entries(classes))for(const [to,target] of Object.entries(classes)){
+  assert.deepEqual(plans.packageSwitchClass(from,to,source),{assetClassId:target,isLicense:false});
+ }
+});
 test('calendar arithmetic handles month/year/leap boundaries and rejects invalid dates',()=>{
  for(const [date,expected] of [['2027-01-01','2026-12-31'],['2028-03-01','2028-02-29'],['2027-03-01','2027-02-28']])assert.equal(pure.previousAssetDate(date),expected);
  for(const invalid of ['2027-02-30','garbage','2027-1-1'])assert.throws(()=>pure.previousAssetDate(invalid));

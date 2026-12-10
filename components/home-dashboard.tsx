@@ -360,7 +360,7 @@ export default function HomeDashboard() {
           <Link href="/deals" className="dashboard-action-card">
             <div className="stat-icon"><FileText size={18} /></div>
             <div>
-              <strong>Deals beheren</strong>
+              <strong>Offertes beheren</strong>
               <span>{stats.calculatorDeals} calculator · {stats.expansionDeals} uitbreidingen</span>
             </div>
           </Link>

@@ -1,4 +1,4 @@
-export type QuoteLayoutKey = "standard" | "compact" | "assets-expansion";
+export type QuoteLayoutKey = "standard" | "compact" | "assets-expansion" | "miscellaneous";
 
 export type QuoteLayoutOption = {
   key: QuoteLayoutKey;
@@ -22,6 +22,11 @@ export const QUOTE_LAYOUTS: QuoteLayoutOption[] = [
     name: "Uitbreidingen",
     description: "Gericht op geselecteerde uitbreidingen vanuit het tabblad Assets.",
   },
+  {
+    key: "miscellaneous",
+    name: "Diversen",
+    description: "Offerte voor werkzaamheden en kosten bij Diversen, zonder bestaande abonnementsprijzen.",
+  },
 ];
 
 export function normalizeQuoteLayout(value: unknown): QuoteLayoutKey {
@@ -31,4 +36,13 @@ export function normalizeQuoteLayout(value: unknown): QuoteLayoutKey {
 export function getQuoteLayout(value: unknown) {
   const key = normalizeQuoteLayout(value);
   return QUOTE_LAYOUTS.find((layout) => layout.key === key) ?? QUOTE_LAYOUTS[0];
+}
+
+export function isAssetQuoteLayout(value: unknown) {
+  return value === "assets-expansion" || value === "miscellaneous";
+}
+
+export function getInitialQuoteLayout(value: unknown, lines: Array<{ group: string }> = []): QuoteLayoutKey {
+  if (lines.length > 0 && lines.every((line) => line.group === "Diversen")) return "miscellaneous";
+  return normalizeQuoteLayout(value);
 }

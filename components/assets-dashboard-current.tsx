@@ -13,6 +13,7 @@ import { usePricingConfig } from "@/components/pricing-provider";
 import { StatusPill } from "@/components/ui";
 import { INSPECTION_ADMINISTRATION_ARTICLES, getInspectionAdministrationLines, getAdministrationNames } from "@/lib/inspection-administrations";
 import { EXTRA_ADMINISTRATION_ARTICLES, EXTRA_ADMINISTRATION_MONTHLY_PRICES, getExtraAdministrationLines } from "@/lib/extra-administrations";
+import { getInitialQuoteLayout } from "@/lib/quote-layouts";
 import { isMiscellaneousOnly, getAssetExpansionTotals } from "@/lib/asset-expansions";
 import { createDealWithFallback } from "@/lib/deal-storage";
 import { getTravelCostQuoteForPostcode, normalizePostcodePrefix, type EditablePricingConfig } from "@/lib/price-config";
@@ -1228,7 +1229,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
           travelCostTotal,
           travelRegion: travelCostQuote?.postcodeRow?.region ?? null,
           quantities,
-          quoteLayout: "assets-expansion" as const,
+          quoteLayout: getInitialQuoteLayout("assets-expansion", assetDealLines),
           assetsExpansion: {
             source: "assets" as const,
             relationId: selectedRelation.id,

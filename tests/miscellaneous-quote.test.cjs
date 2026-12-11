@@ -40,3 +40,35 @@ test('existing miscellaneous quotes omit subscription comparisons and the expans
   const mixedText = (await parsePdf(Buffer.from(await mixed.arrayBuffer()))).text;
   assert.match(mixedText, /Huidige prijsopbouw/); assert.match(mixedText, /Prijsvergelijking/);
 });
+
+test('quote layouts expose separate buttons and auto-select miscellaneous for new and existing deals', () => {
+  const { QUOTE_LAYOUTS, getInitialQuoteLayout, normalizeQuoteLayout, isAssetQuoteLayout } = load('lib/quote-layouts.ts');
+  assert.equal(QUOTE_LAYOUTS.find(layout => layout.key === 'assets-expansion').name, 'Uitbreidingen');
+  assert.equal(QUOTE_LAYOUTS.find(layout => layout.key === 'miscellaneous').name, 'Diversen');
+  assert.equal(getInitialQuoteLayout('assets-expansion', [miscellaneous]), 'miscellaneous');
+  assert.equal(getInitialQuoteLayout('standard', [miscellaneous]), 'miscellaneous');
+  assert.equal(getInitialQuoteLayout('miscellaneous', [miscellaneous]), 'miscellaneous');
+  assert.equal(normalizeQuoteLayout('miscellaneous'), 'miscellaneous');
+  assert.equal(getInitialQuoteLayout('assets-expansion', [miscellaneous, { group: 'Modules' }]), 'assets-expansion');
+  assert.equal(getInitialQuoteLayout('assets-expansion', []), 'assets-expansion');
+  assert.equal(getInitialQuoteLayout('standard'), 'standard');
+  for (const key of ['assets-expansion', 'miscellaneous']) assert.equal(isAssetQuoteLayout(key), true);
+  for (const key of ['standard', 'compact', undefined]) assert.equal(isAssetQuoteLayout(key), false);
+});
+test('explicit miscellaneous layout retains all quoted costs and omits subscription pricing', async () => {
+  const { createQuotePdfFile } = load('lib/pdf.ts');
+  const file = await createQuotePdfFile({
+    quoteTitle: 'Diversen Testbedrijf', customerName: 'Testbedrijf', contactName: 'Test', salesName: 'Test Consultant',
+    includeVat: false, totalUsers: 0, selectedModules: [], quoteLayout: 'miscellaneous',
+    result: { name: 'Basic', key: 'basic', implementationAfterAdjustment: 125 },
+    assetsExpansion: { lines: [miscellaneous], priceComparison: { currentMonthly: 605.45, newMonthly: 605.45 } },
+  });
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, bytes);
+  const { text } = await parsePdf(bytes);
+  assert.match(file.name, /offerte-diversen.pdf$/);
+  assert.match(text, /Layout: Diversen/);
+  assert.match(text, /Aanpassen orderformulier/);
+  assert.match(text, /125,00/);
+  assert.doesNotMatch(text, /Huidige prijsopbouw|Prijsvergelijking|Functionaliteiten \/ pakketkeuze/);
+});

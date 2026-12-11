@@ -105,3 +105,9 @@ test('expansion names match regular assets for modules, connections and chauffeu
     'Smart Trade Enterprise supportcontract extra gebruiker (chauffeursmodule) (pieper_ermelo)',
   ]);
 });
+
+test('miscellaneous layout never provisions a base license for a one-time service', () => {
+  const deal = expansion('basic', [{ group: 'Diversen', label: 'Consultancy', cadence: 'once', quantity: 1, amount: 125 }]);
+  deal.calculator_inputs.quoteLayout = 'miscellaneous';
+  assert.deepEqual(buildDealAssetPlan(deal).items, []);
+});

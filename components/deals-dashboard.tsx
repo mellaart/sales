@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { isAssetQuoteLayout } from "@/lib/quote-layouts";
 import { isMiscellaneousOnly } from "@/lib/asset-expansions";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -42,7 +43,7 @@ const dealDateFormatter = new Intl.DateTimeFormat("nl-NL", {
 });
 
 function isExpansionDeal(deal: DealRecord) {
-  return deal.calculator_inputs?.quoteLayout === "assets-expansion" && Boolean(deal.calculator_inputs.assetsExpansion?.lines?.length);
+  return isAssetQuoteLayout(deal.calculator_inputs?.quoteLayout) && Boolean(deal.calculator_inputs?.assetsExpansion?.lines?.length);
 }
 
 function isMiscellaneousDeal(deal: DealRecord) {
@@ -56,7 +57,7 @@ function getDealTypeLabel(deal: DealRecord) {
 function getDealMeta(deal: DealRecord) {
   const expansionLines = deal.calculator_inputs?.assetsExpansion?.lines;
 
-  if (deal.calculator_inputs?.quoteLayout === "assets-expansion" && expansionLines?.length) {
+  if (isAssetQuoteLayout(deal.calculator_inputs?.quoteLayout) && expansionLines?.length) {
     if (isMiscellaneousDeal(deal)) return `${deal.quote_title} · Diversen · ${expansionLines.length} regel(s)`;
     const lineLabel = expansionLines.length === 1 ? "1 uitbreidingsregel" : `${expansionLines.length} uitbreidingsregels`;
     return `${deal.quote_title} · Uitbreiding · ${lineLabel}`;

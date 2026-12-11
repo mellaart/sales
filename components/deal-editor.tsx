@@ -63,7 +63,7 @@ import {
   type ModuleConfig,
 } from "@/lib/pricing";
 import { getTravelCostQuoteForPostcode, normalizePostcodePrefix, type SmartConnectPriceTier } from "@/lib/price-config";
-import { QUOTE_LAYOUTS, normalizeQuoteLayout, type QuoteLayoutKey } from "@/lib/quote-layouts";
+import { QUOTE_LAYOUTS, normalizeQuoteLayout, getInitialQuoteLayout, isAssetQuoteLayout, type QuoteLayoutKey } from "@/lib/quote-layouts";
 import {
   type AssetExpansionLine,
   type AssetExpansionSummary,
@@ -132,7 +132,7 @@ function normalizeInputs(
       deal.calculator_inputs?.quantities ?? toQuantities(deal.modules, modules),
       chauffeurExtraUsers,
     ),
-    quoteLayout: normalizeQuoteLayout(deal.calculator_inputs?.quoteLayout),
+    quoteLayout: getInitialQuoteLayout(deal.calculator_inputs?.quoteLayout, deal.calculator_inputs?.assetsExpansion?.lines),
     assetsExpansion: deal.calculator_inputs?.assetsExpansion ?? null,
   };
 }
@@ -510,7 +510,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       setAcceptedAt(deal.accepted_at ?? null);
       setAcceptedByName(deal.accepted_by_name ?? "");
       setAcceptedByEmail(deal.accepted_by_email ?? "");
-      setIsNewCustomerDeal(inputs.quoteLayout !== "assets-expansion" && !deal.smart_trade_relation_id);
+      setIsNewCustomerDeal(!isAssetQuoteLayout(inputs.quoteLayout) && !deal.smart_trade_relation_id);
       setCustomerName(deal.customer_name || "");
       setQuoteTitle(deal.quote_title || "Prijsvoorstel Smart Trade");
       setContactName(deal.contact_name || "");
@@ -539,7 +539,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       setAssetsExpansion(inputs.assetsExpansion ?? null);
       setStatus(result.warning ?? "");
 
-      if (inputs.quoteLayout !== "assets-expansion" && supabase) {
+      if (!isAssetQuoteLayout(inputs.quoteLayout) && supabase) {
         const { data: implementationData } = await supabase
           .from("implementations")
           .select("*")
@@ -550,7 +550,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
         setImplementation(null);
       }
 
-      if (inputs.quoteLayout !== "assets-expansion") {
+      if (!isAssetQuoteLayout(inputs.quoteLayout)) {
         try {
           const intakeResponse = await fetch(
             `/api/customer-intakes?dealId=${encodeURIComponent(dealId)}`,
@@ -653,7 +653,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const minimumPackageIndex = packages.findIndex((pkg) => pkg.key === minimumPackage.key);
   const activePackage = packages[Math.max(selectedPackageIndex, minimumPackageIndex, 0)] ?? minimumPackage;
   const activeResult = results.find((pkg) => pkg.key === activePackage.key) ?? results[0];
-  const isAssetsExpansionDeal = quoteLayout === "assets-expansion" && Boolean(assetsExpansion?.lines?.length);
+  const isAssetsExpansionDeal = isAssetQuoteLayout(quoteLayout) && Boolean(assetsExpansion?.lines?.length);
   const quotedUserCount = isAssetsExpansionDeal ? smartTradeExtraUsers : totalUsers;
   const expansionTotals = useMemo(() => getAssetExpansionTotals(assetsExpansion?.lines ?? []), [assetsExpansion]);
   const expansionPriceComparison = useMemo(() => {

@@ -241,7 +241,7 @@ async function canViewDealCustomerIntake(actor: Actor, deal: DealRow) {
 }
 
 function isCalculatorDeal(deal: DealRow) {
-  return deal.calculator_inputs?.quoteLayout !== "assets-expansion";
+  return deal.calculator_inputs?.quoteLayout !== "assets-expansion" && deal.calculator_inputs?.quoteLayout !== "miscellaneous";
 }
 
 async function getDeal(dealId: string) {

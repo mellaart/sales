@@ -397,7 +397,7 @@ function buildBaseDealAssetPlan(deal: Pick<DealRecord, "package_key" | "package_
   const packageKey = packageKeyForDeal(deal);
   const warnings: string[] = [];
 
-  if (inputs.quoteLayout === "assets-expansion" || inputs.assetsExpansion) {
+  if ((inputs.quoteLayout === "assets-expansion" || inputs.quoteLayout === "miscellaneous") || inputs.assetsExpansion) {
     if (!packageKey) return {packageKey:null,items:[],warnings:["Het pakket van de uitbreiding is niet herkend."]};
     const classes = PACKAGE_ASSET_CLASSES[packageKey];
     const expansion = asRecord(inputs.assetsExpansion);

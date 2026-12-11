@@ -300,7 +300,7 @@ function getDealCreationTab(payload: Record<string, unknown>): AppTabKey {
       ? calculatorInputs as Record<string, unknown>
       : {};
 
-  return inputs.quoteLayout === "assets-expansion" || inputs.assetsExpansion
+  return (inputs.quoteLayout === "assets-expansion" || inputs.quoteLayout === "miscellaneous") || inputs.assetsExpansion
     ? "assets"
     : "calculator";
 }
@@ -572,7 +572,7 @@ export async function executeLocalTableQuery(input: LocalTableQuery, actor: Acto
       const calculatorInputs = typeof deal.calculator_inputs === "string"
         ? JSON.parse(deal.calculator_inputs) as Record<string, unknown>
         : deal.calculator_inputs as Record<string, unknown> | null;
-      if (calculatorInputs?.quoteLayout === "assets-expansion" || calculatorInputs?.assetsExpansion) {
+      if ((calculatorInputs?.quoteLayout === "assets-expansion" || calculatorInputs?.quoteLayout === "miscellaneous") || calculatorInputs?.assetsExpansion) {
         throw new Error("Een uitbreiding vanuit Assets is geen nieuwe implementatie.");
       }
     }

@@ -4,7 +4,7 @@ import { isMiscellaneousOnly, getAssetExpansionTotals, getAssetExpansionUnitAmou
 import { loadPdfImage, type PdfImageAsset } from "@/lib/pdf-image";
 import { DEFAULT_PRICE_CONFIG, getDefaultModuleWorkItems, type ExpansionWorkItemConfig, type ExpansionWorkItemKey } from "@/lib/price-config";
 import { euro } from "@/lib/pricing";
-import { getQuoteLayout } from "@/lib/quote-layouts";
+import { getQuoteLayout, isAssetQuoteLayout } from "@/lib/quote-layouts";
 import {
   DEFAULT_DEVELOPMENT_HOURLY_RATE,
   formatDevelopmentHours,
@@ -864,9 +864,9 @@ async function buildQuotePdf(input: OfferTemplateInput) {
   const doc = new jsPDF({ compress: true });
   const layout = getQuoteLayout(input.quoteLayout);
   const isCompactLayout = layout.key === "compact";
-  const isAssetsExpansionLayout = layout.key === "assets-expansion";
+  const isAssetsExpansionLayout = isAssetQuoteLayout(layout.key);
   const expansionLines = input.assetsExpansion?.lines ?? [];
-  const miscellaneousOnly = isAssetsExpansionLayout && isMiscellaneousOnly(expansionLines);
+  const miscellaneousOnly = layout.key === "miscellaneous" || isAssetsExpansionLayout && isMiscellaneousOnly(expansionLines);
   const text = getOfferTextBlocks(input);
   const licenseRows = getLicenseRows(input);
   const supportRows = getSupportRows(input);

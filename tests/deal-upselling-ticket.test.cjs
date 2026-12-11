@@ -41,6 +41,8 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     actor.user.email = 'other@example.test'; assert.equal((await post()).status, 403); actor.user.email = 'admin@example.test';
     const originalDeal = deal; deal = null; assert.equal((await get()).status, 404); deal = originalDeal;
     deal.calculator_inputs.quoteLayout = 'calculator'; assert.equal((await post()).status, 409); deal.calculator_inputs.quoteLayout = 'assets-expansion';
+    deal.calculator_inputs.quoteLayout = 'miscellaneous'; assert.equal((await get()).status, 200);
+    deal.calculator_inputs.quoteLayout = 'assets-expansion';
     deal.accepted_at = null; assert.equal((await post()).status, 409); deal.accepted_at = '2026-12-01';
     deal.smart_trade_relation_id = null; assert.equal((await post()).status, 400); deal.smart_trade_relation_id = 123;
     assert.equal((await post()).status, 400, 'orders must exist first');

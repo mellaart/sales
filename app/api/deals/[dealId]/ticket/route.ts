@@ -22,7 +22,7 @@ async function load(request: Request, context: Context, write: boolean) {
   const access = await executeLocalTableQuery({ table: "deals", action: "select", select: "id,accepted_at,package_name,smart_trade_relation_id,calculator_inputs", filters: [{ column: "id", op: "eq", value: dealId }], maybeSingle: true }, { user: actor.user, profile: actor.profile });
   const deal = access.data as { id: string; package_name?: string | null; accepted_at: string | null; smart_trade_relation_id: number | null; calculator_inputs: { quoteLayout?: string } | null } | null;
   if (!deal) return { error: json({ error: "Deal niet toegankelijk." }, 404) };
-  if (deal.calculator_inputs?.quoteLayout !== "assets-expansion") return { error: json({ error: "Dit ticket is alleen bedoeld voor upselling vanuit Assets." }, 409) };
+  if (deal.calculator_inputs?.quoteLayout !== "assets-expansion" && deal.calculator_inputs?.quoteLayout !== "miscellaneous") return { error: json({ error: "Dit ticket is alleen bedoeld voor upselling vanuit Assets." }, 409) };
   const key = `deal-ticket:${deal.id}`;
   const saved = await query<{ key: string; payload: Ticket & { status?: string; orders?: CreatedModuleOrder[] } }>("select key,payload from public.app_settings where key = any($1::text[])", [[key, `deal-order:${deal.id}`]]);
   const ticket = saved.rows.find(row => row.key === key)?.payload;

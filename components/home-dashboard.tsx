@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { isAssetQuoteLayout } from "@/lib/quote-layouts";
 import ImplementationSection from "@/components/implementation-section";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -55,7 +56,7 @@ const dashboardDateTimeFormatter = new Intl.DateTimeFormat("nl-NL", {
 });
 
 function isExpansionDeal(deal: DealRecord) {
-  return deal.calculator_inputs?.quoteLayout === "assets-expansion" && Boolean(deal.calculator_inputs.assetsExpansion?.lines?.length);
+  return isAssetQuoteLayout(deal.calculator_inputs?.quoteLayout) && Boolean(deal.calculator_inputs?.assetsExpansion?.lines?.length);
 }
 
 function getDealTypeLabel(deal: DealRecord) {
@@ -65,7 +66,7 @@ function getDealTypeLabel(deal: DealRecord) {
 function getRecentDealMeta(deal: DealRecord) {
   const expansionLines = deal.calculator_inputs?.assetsExpansion?.lines;
 
-  if (deal.calculator_inputs?.quoteLayout === "assets-expansion" && expansionLines?.length) {
+  if (isAssetQuoteLayout(deal.calculator_inputs?.quoteLayout) && expansionLines?.length) {
     const lineLabel = expansionLines.length === 1 ? "1 regel" : `${expansionLines.length} regels`;
     return `Uitbreiding · ${lineLabel}`;
   }

@@ -4379,6 +4379,10 @@ td {
   background: var(--surface-subtle);
 }
 
+.stats-grid + .proposal-grid {
+  margin-top: 20px;
+}
+
 .proposal-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

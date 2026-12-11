@@ -748,10 +748,10 @@ function addContactLine(doc: jsPDF, label: string, value: string, x: number, y: 
   return y + 4.1;
 }
 
-function addSignature(doc: jsPDF, input: OfferTemplateInput, y: number, logoDataUrl: LoadedLogo, troublefreeBadgeDataUrl: LoadedLogo) {
+function addSignature(doc: jsPDF, input: OfferTemplateInput, y: number, logoDataUrl: LoadedLogo, troublefreeBadgeDataUrl: LoadedLogo, compact = false) {
   const signature = getSignatureDetails(input);
 
-  y = ensurePage(doc, y, 88);
+  y = ensurePage(doc, y, compact ? 24 : 88);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.3);
   doc.setTextColor(25, 40, 55);
@@ -771,6 +771,8 @@ function addSignature(doc: jsPDF, input: OfferTemplateInput, y: number, logoData
   doc.setTextColor(25, 40, 55);
   doc.text(signature.title, 16, y);
   y += 8;
+
+  if (compact) return y;
 
   if (signature.workdays) {
     doc.setFontSize(7.6);
@@ -927,7 +929,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
     y = addParagraph(doc, text.closing, y);
     y = addParagraph(doc, text.contact, y);
 
-    addSignature(doc, input, y, logoDataUrl, troublefreeBadgeDataUrl);
+    addSignature(doc, input, y, logoDataUrl, troublefreeBadgeDataUrl, miscellaneousOnly);
     addFooter(doc, input.salesName, input.salesEmail, input.salesPhone);
 
     const fileName = `${(input.customerName || "offerte-uitbreiding-smart-trade")
@@ -1037,7 +1039,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
   y = addParagraph(doc, text.closing, y);
   y = addParagraph(doc, text.contact, y);
 
-  addSignature(doc, input, y, logoDataUrl, troublefreeBadgeDataUrl);
+  addSignature(doc, input, y, logoDataUrl, troublefreeBadgeDataUrl, miscellaneousOnly);
 
   addFooter(doc, input.salesName, input.salesEmail, input.salesPhone);
 

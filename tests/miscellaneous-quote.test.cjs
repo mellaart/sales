@@ -32,13 +32,18 @@ test('existing miscellaneous quotes omit subscription comparisons and the expans
   const file = await createQuotePdfFile(input);
   const bytes = Buffer.from(await file.arrayBuffer());
   if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, bytes);
-  const { text } = await parsePdf(bytes);
+  const { text, numpages } = await parsePdf(bytes);
+  assert.equal(numpages, 1, 'short miscellaneous quotes should not create a signature page');
+  assert.match(text, /Met vriendelijke groet/);
+  assert.match(text, /Test Consultant/);
+  assert.doesNotMatch(text, /Werkdagen|consultant@example.test|612345678|De inhoud van dit bericht|Troublefree B.V./);
   assert.match(file.name, /offerte-diversen.pdf$/);
   for (const value of ['Diversen', 'Zee van Hout en meer BV', 'Aanpassen orderformulier', '125,00', 'Aanpassing volgens']) assert.ok(text.includes(value), value);
   for (const value of ['Uitbreidingen', 'Huidige prijsopbouw', 'Prijsvergelijking', '605,45', 'Functionaliteiten / pakketkeuze']) assert.ok(!text.includes(value), value);
   const mixed = await createQuotePdfFile({ ...input, assetsExpansion: { ...input.assetsExpansion, lines: [miscellaneous, { group: 'Modules', label: 'Extra module', cadence: 'monthly', quantity: 1, amount: 20 }] } });
   const mixedText = (await parsePdf(Buffer.from(await mixed.arrayBuffer()))).text;
   assert.match(mixedText, /Huidige prijsopbouw/); assert.match(mixedText, /Prijsvergelijking/);
+  assert.match(mixedText, /De inhoud van dit bericht/);
 });
 
 test('quote layouts expose separate buttons and auto-select miscellaneous for new and existing deals', () => {
@@ -59,13 +64,18 @@ test('explicit miscellaneous layout retains all quoted costs and omits subscript
   const { createQuotePdfFile } = load('lib/pdf.ts');
   const file = await createQuotePdfFile({
     quoteTitle: 'Diversen Testbedrijf', customerName: 'Testbedrijf', contactName: 'Test', salesName: 'Test Consultant',
+    salesWorkdays: 'ma - di - wo - do - vr', salesEmail: 'consultant@example.test', salesPhone: '+31 612345678',
     includeVat: false, totalUsers: 0, selectedModules: [], quoteLayout: 'miscellaneous',
     result: { name: 'Basic', key: 'basic', implementationAfterAdjustment: 125 },
     assetsExpansion: { lines: [miscellaneous], priceComparison: { currentMonthly: 605.45, newMonthly: 605.45 } },
   });
   const bytes = Buffer.from(await file.arrayBuffer());
   if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, bytes);
-  const { text } = await parsePdf(bytes);
+  const { text, numpages } = await parsePdf(bytes);
+  assert.equal(numpages, 1, 'short miscellaneous quotes should not create a signature page');
+  assert.match(text, /Met vriendelijke groet/);
+  assert.match(text, /Test Consultant/);
+  assert.doesNotMatch(text, /Werkdagen|consultant@example.test|612345678|De inhoud van dit bericht|Troublefree B.V./);
   assert.match(file.name, /offerte-diversen.pdf$/);
   assert.match(text, /Layout: Diversen/);
   assert.match(text, /Aanpassen orderformulier/);

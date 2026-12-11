@@ -2125,7 +2125,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                     <button type="button" className="primary-button" aria-pressed={miscellaneousKind === "consultancy"} onClick={() => setMiscellaneousKind("consultancy")}>Consultancy</button>
                   </>}
                 />
-                {miscellaneousNeedsChoice ? <p id="miscellaneous-kind-required" className={styles.miscellaneousChoiceWarning} role="alert">Selecteer Consultancy of Ontwikkeling voor deze omschrijving.</p> : null}
               </div>
               <label className={`input-wrap ${styles.miscellaneousDescription}`}>
                 <span className="input-label">Omschrijving</span>
@@ -2164,6 +2163,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                   {extraTravelVisits > 0 && !includeTravelCosts ? " — reiskosten staan uit." : ""}
                 </span>
               </label>
+              {miscellaneousNeedsChoice ? <p id="miscellaneous-kind-required" className={`${styles.miscellaneousChoiceWarning} ${styles.miscellaneousDescription}`} role="alert">Selecteer Consultancy of Ontwikkeling voor deze omschrijving.</p> : null}
               <div className={styles.miscellaneousOfferTotal}>
                 <span>Eenmalige kosten</span>
                 <strong>{euro.format(miscellaneousAmount)}</strong>

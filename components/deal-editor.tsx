@@ -2939,7 +2939,6 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
           <section className="card panel customer-intake-panel">
             <div className="top-row customer-intake-heading">
               <div>
-                <div className="eyebrow">Stap 3</div>
                 <h2 className="headline">Assets aanmaken</h2>
                 <div className="subtext">
                   Maak de afgenomen licentie, gebruikers, modules, klantportaal en Smart Connect live aan in Smart Trade.

@@ -54,3 +54,18 @@ test('telephone approval records matching deal and approval, preserves recorder 
  const existing=(await db.query('select * from deal_approvals')).rows;assert.equal(existing.length,1);assert.equal(existing[0].status,'accepted');assert.equal(existing[0].snapshot_hash,'snapshot');
  }finally{await db.close();}
 });
+
+test('protected admin can enter a reason using either approval button',async()=>{
+ const source=fs.readFileSync('components/deal-editor.tsx','utf8');
+ const start=source.indexOf('  async function handleTelephoneApproval(');
+ const end=source.indexOf('  async function handleManualCustomerApproval(',start);
+ const code=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ for(const action of ['telephone','without_approval']) {
+  let prompts=0;let submitted;
+  const noop=()=>{};
+  const handler=new Function('canEditDeal','manualApprovalBusy','acceptedAt','window','isProtectedAdminEmail','user','customerName','dealId','fetch','setStatus','setManualApprovalBusy','setAcceptedAt','setAcceptedByName','setAcceptedByEmail','setApprovalStatus','refreshDealAssets',code+';return handleTelephoneApproval;')(
+   true,false,null,{prompt:()=>{prompts++;return ' Mijn reden ';},confirm:()=>true},()=>true,{email:'owner@test.nl'},'Klant','deal',async(url,options)=>{submitted=JSON.parse(options.body);return {ok:true,json:async()=>({deal:{accepted_at:'now'}})};},noop,noop,noop,noop,noop,noop,noop);
+  await handler(action);
+  assert.equal(prompts,1);assert.equal(submitted.reason,'Mijn reden');assert.equal(submitted.action,action);
+ }
+});

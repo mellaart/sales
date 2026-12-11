@@ -877,13 +877,10 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
 
   async function handleTelephoneApproval(action: "telephone" | "without_approval") {
     if (!canEditDeal || manualApprovalBusy || acceptedAt) return;
-    let reason = "";
-    if (action === "without_approval" || !isProtectedAdminEmail(user?.email)) {
-      const answer = window.prompt(action === "without_approval" ? "Waarom ga je door zonder akkoord van de klant?" : "Waarom leg je het telefonische akkoord handmatig vast?");
-      if (answer === null) return;
-      reason = answer.trim();
-      if (!reason || reason.length > 4000) { setStatus("Vul een reden in van maximaal 4000 tekens."); return; }
-    }
+    const answer = window.prompt(action === "without_approval" ? "Waarom ga je door zonder akkoord van de klant?" : "Waarom leg je het telefonische akkoord handmatig vast?");
+    if (answer === null) return;
+    const reason = answer.trim();
+    if (!reason || reason.length > 4000) { setStatus("Vul een reden in van maximaal 4000 tekens."); return; }
     if (action === "telephone" && isProtectedAdminEmail(user?.email) && !window.confirm(`Heeft ${customerName || "de klant"} telefonisch akkoord gegeven op deze opgeslagen offerte? Het akkoord wordt op jouw naam vastgelegd.`)) return;
     setManualApprovalBusy(true);
     try {

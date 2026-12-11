@@ -702,11 +702,13 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
       "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
       [`deal-telephone-approval:${approval.id}:${approval.token_version}`, JSON.stringify({method:action,buttonLabel,reason,dealId,recordedBy:actor.user.id,recordedByName:recorder,recordedAt:approval.accepted_at,snapshotHash:approval.snapshot_hash})],
     );
-    notificationKey = `deal-approval-notification:telephone:${approval.id}:${approval.token_version}`;
-    await client.query(
-      "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
-      [notificationKey, JSON.stringify({status:"pending",method:action,buttonLabel,dealId,customerName:deal.customer_name,quoteTitle:deal.quote_title,acceptedAt:approval.accepted_at,name:recorder,email:actor.user.email,reason})],
-    );
+    if (!isProtectedAdminEmail(actor.user.email)) {
+      notificationKey = `deal-approval-notification:telephone:${approval.id}:${approval.token_version}`;
+      await client.query(
+        "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
+        [notificationKey, JSON.stringify({status:"pending",method:action,buttonLabel,dealId,customerName:deal.customer_name,quoteTitle:deal.quote_title,acceptedAt:approval.accepted_at,name:recorder,email:actor.user.email,reason})],
+      );
+    }
     await client.query(
       `insert into public.audit_log(actor_id,actor_name,actor_email,action,entity_type,entity_id,entity_label,changed_fields,changes)
        values ($1,$2,$3,'telephone_approval','deals',$4,$5,$6,$7::jsonb)`,

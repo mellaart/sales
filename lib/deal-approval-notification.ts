@@ -1,3 +1,4 @@
+import { isProtectedAdminEmail } from "@/lib/protected-admin";
 import { query } from "@/lib/local-db";
 import { sendWithSendmail } from "@/lib/customer-intake-notification";
 
@@ -36,6 +37,11 @@ export async function deliverPendingApprovalNotifications(onlyKey: string | null
        where key = $1 and (payload->>'status' in ('pending', 'failed') or (payload->>'status' = 'sending' and updated_at < now() - interval '5 minutes')) returning payload`, [row.key],
     );
     if (!claim.rows[0]) continue;
+    const notification = claim.rows[0].payload;
+    if (["telephone_override", "telephone", "without_approval"].includes(notification.method || "") && isProtectedAdminEmail(notification.email)) {
+      await query(`update public.app_settings set payload = (payload - 'error') || '{"status":"suppressed"}'::jsonb, updated_at = now() where key = $1`, [row.key]);
+      continue;
+    }
     try {
       await sendWithSendmail(process.env.SALES_SENDMAIL_PATH || "/usr/sbin/sendmail", sender, approvalNotificationMessage(claim.rows[0].payload, ["telephone_override", "telephone", "without_approval"].includes(claim.rows[0].payload.method || "") ? "Jesper@smarttrade.nl" : recipient, sender));
       await query(`update public.app_settings set payload = (payload - 'error') || '{"status":"sent"}'::jsonb, updated_at = now() where key = $1`, [row.key]);

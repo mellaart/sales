@@ -6,7 +6,7 @@ const { PGlite } = require('@electric-sql/pglite');
 function load(file, dependencies, extra = '') {
   const code = ts.transpileModule(fs.readFileSync(file,'utf8') + extra, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const module = { exports: {} };
-  new Function('module','exports','require',code)(module,module.exports,name => name in dependencies ? dependencies[name] : require(name));
+  new Function('module','exports','require',code)(module,module.exports,name => name in dependencies ? dependencies[name] : name === '@/lib/protected-admin' ? load('lib/protected-admin.ts',{}) : require(name));
   return module.exports;
 }
 test('approval notifications survive mail failures, retry and avoid concurrent duplicates', async () => {
@@ -84,4 +84,18 @@ test('manual notifications name both buttons and explain why', () => {
   assert.ok(body.includes(`Gebruikte knop: ${buttonLabel}`));assert.match(body,/Reden: Toelichting medewerker/);
   assert.ok(body.includes(method==='telephone'?'Telefonisch akkoord vastgelegd':'Doorgaan zonder akkoord van de klant'));
  }
+});
+
+test('queued manual notifications for Erik are suppressed for both buttons and legacy retries', async () => {
+ const db=new PGlite();try {
+  await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz default now())");
+  let sends=0;
+  const notifications=load('lib/deal-approval-notification.ts',{'@/lib/local-db':{query:(sql,args)=>db.query(sql,args)},'@/lib/customer-intake-notification':{sendWithSendmail:async()=>{sends++;}}});
+  for(const method of ['telephone','without_approval','telephone_override']) {
+   await db.query('insert into app_settings(key,payload) values($1,$2)',[`deal-approval-notification:${method}`,JSON.stringify({status:'failed',method,email:' Erik@Smarttrade.nl ',dealId:'deal'})]);
+  }
+  assert.deepEqual(await notifications.deliverPendingApprovalNotifications(),{sent:0,failed:0});
+  assert.equal(sends,0);
+  assert.ok((await db.query('select payload from app_settings')).rows.every(row=>row.payload.status==='suppressed'));
+ } finally {await db.close();}
 });

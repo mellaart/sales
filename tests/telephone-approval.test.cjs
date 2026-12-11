@@ -11,6 +11,9 @@ test('telephone approval requires a reason except for Erik and explicit confirma
  assert.equal((await run({confirmed:true,reason:'Klant bevestigt later schriftelijk'})).status,200); calls=0; actor.user.email='owner@test.nl';
  assert.equal((await run({confirmed:false})).status,400);assert.equal(calls,0);
  assert.equal((await run({confirmed:true})).status,200);assert.equal(calls,1);
+ assert.equal((await run({confirmed:true,action:'invalid',reason:'Test'})).status,400);
+ assert.equal((await run({confirmed:true,action:'without_approval'})).status,400);
+ assert.equal((await run({confirmed:true,action:'without_approval',reason:'Spoed'})).status,200);
 });
 test('telephone approval records matching deal and approval, preserves recorder audit and is idempotent',async()=>{
  const db=new PGlite();try{
@@ -27,20 +30,27 @@ test('telephone approval records matching deal and approval, preserves recorder 
  new Function('exports','withTransaction','canManageDeal','createId','quoteSnapshotFromDeal','snapshotHashFromDeal','queueLicenseIncrease','syncLicenseIncreases','isProtectedAdminEmail','deliverPendingApprovalNotifications',code)(mod.exports,fn=>db.transaction(fn),()=>true,()=> 'approval',()=>({total:100}),()=> 'snapshot',license.queueLicenseIncrease,async()=>{},email=>email==='owner@test.nl',async()=>{});
  const actor={user:{id:'user',email:'owner@test.nl'},profile:{full_name:'Owner'}};
  const first=await mod.exports.recordTelephoneDealApproval('deal',actor);
- assert.equal((await db.query("select * from app_settings where key like 'deal-approval-notification:telephone:%'")).rows.length,0);
+ assert.equal((await db.query("select * from app_settings where key like 'deal-approval-notification:telephone:%'")).rows.length,1);
  assert.ok(first.accepted_at);assert.match(first.accepted_by_name,/Telefonisch akkoord/);
  const approval=(await db.query('select * from deal_approvals')).rows[0];assert.equal(approval.status,'accepted');assert.equal(approval.snapshot_hash,'snapshot');
  const second=await mod.exports.recordTelephoneDealApproval('deal',{...actor,profile:{full_name:'Different'}});
  assert.equal(second.accepted_by_name,first.accepted_by_name);
  assert.equal((await db.query("select payload from app_settings where key='admin-tool-license:deal'")).rows[0].payload.quantity,2);
  const audit=(await db.query("select * from app_settings where key like 'deal-telephone-approval:%'")).rows;assert.equal(audit.length,1);assert.equal(audit[0].payload.method,'telephone');assert.equal(audit[0].payload.recordedBy,'user');
- await db.exec("update deals set accepted_at=null where id='deal'; update deal_approvals set status='open',snapshot_hash='old' where deal_id='deal'");
+ await db.exec("update deals set accepted_at=null where id='deal'; update deal_approvals set status='open',snapshot_hash='old',token_version=token_version+1 where deal_id='deal'");
  await assert.rejects(()=>mod.exports.recordTelephoneDealApproval('deal',{...actor,user:{id:'user',email:'consultant@test.nl'}}),/reden/);
  await mod.exports.recordTelephoneDealApproval('deal',{...actor,user:{id:'user',email:'consultant@test.nl'}},'Klant bevestigt morgen');
- const notification=(await db.query("select payload from app_settings where key like 'deal-approval-notification:telephone:%'")).rows;
+ const notification=(await db.query("select payload from app_settings where key like 'deal-approval-notification:telephone:%' and payload->>'email'='consultant@test.nl'")).rows;
  assert.equal(notification.length,1); assert.equal(notification[0].payload.reason,'Klant bevestigt morgen');
  const event=(await db.query("select * from audit_log where actor_email='consultant@test.nl'")).rows[0];
  assert.equal(event.changes.telephone_approval_reason.after,'Klant bevestigt morgen');
+ assert.equal(notification[0].payload.buttonLabel,'Telefonisch akkoord vastleggen');
+ await db.exec("update deals set accepted_at=null where id='deal'; update deal_approvals set token_version=token_version+1 where deal_id='deal'");
+ await assert.rejects(()=>mod.exports.recordTelephoneDealApproval('deal',actor,'','without_approval'),/reden/);
+ const bypass=await mod.exports.recordTelephoneDealApproval('deal',actor,'Spoedlevering','without_approval');
+ assert.match(bypass.accepted_by_name,/Zonder akkoord doorgezet/);
+ const bypassMail=(await db.query("select payload from app_settings where payload->>'method'='without_approval' and key like 'deal-approval-notification:%'")).rows[0].payload;
+ assert.equal(bypassMail.buttonLabel,'Zonder akkoord doorzetten');assert.equal(bypassMail.reason,'Spoedlevering');
  const existing=(await db.query('select * from deal_approvals')).rows;assert.equal(existing.length,1);assert.equal(existing[0].status,'accepted');assert.equal(existing[0].snapshot_hash,'snapshot');
  }finally{await db.close();}
 });

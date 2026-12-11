@@ -875,20 +875,20 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
     }
   }
 
-  async function handleTelephoneApproval() {
+  async function handleTelephoneApproval(action: "telephone" | "without_approval") {
     if (!canEditDeal || manualApprovalBusy || acceptedAt) return;
     let reason = "";
-    if (!isProtectedAdminEmail(user?.email)) {
-      const answer = window.prompt("Waarom ga je door zonder akkoord van de klant? De reden wordt gelogd en samen met de deal naar Jesper gestuurd.");
+    if (action === "without_approval" || !isProtectedAdminEmail(user?.email)) {
+      const answer = window.prompt(`${action === "without_approval" ? "Waarom ga je door zonder akkoord van de klant?" : "Waarom leg je het telefonische akkoord handmatig vast?"} De reden en de gebruikte knop worden samen met de deal naar Jesper gestuurd.`);
       if (answer === null) return;
       reason = answer.trim();
       if (!reason || reason.length > 4000) { setStatus("Vul een reden in van maximaal 4000 tekens."); return; }
     }
-    if (isProtectedAdminEmail(user?.email) && !window.confirm(`Heeft ${customerName || "de klant"} telefonisch akkoord gegeven op deze opgeslagen offerte? Het akkoord wordt op jouw naam vastgelegd.`)) return;
+    if (action === "telephone" && isProtectedAdminEmail(user?.email) && !window.confirm(`Heeft ${customerName || "de klant"} telefonisch akkoord gegeven op deze opgeslagen offerte? Het akkoord wordt op jouw naam vastgelegd.`)) return;
     setManualApprovalBusy(true);
     try {
       const response = await fetch(`/api/deals/${dealId}/telephone-approval`, {
-        method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({confirmed:true,reason}),
+        method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({confirmed:true,reason,action}),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Akkoord opslaan mislukt.");
@@ -896,7 +896,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       setAcceptedByName(result.deal.accepted_by_name || "");
       setAcceptedByEmail(result.deal.accepted_by_email || "");
       setApprovalStatus("accepted");
-      setStatus("Telefonisch akkoord is vastgelegd. De deal kan verder worden verwerkt.");
+      setStatus(action === "without_approval" ? "Zonder akkoord doorgezet. De deal kan verder worden verwerkt." : "Telefonisch akkoord is vastgelegd. De deal kan verder worden verwerkt.");
       void refreshDealAssets(true);
     } catch (error) { setStatus(error instanceof Error ? error.message : "Akkoord opslaan mislukt."); }
     finally { setManualApprovalBusy(false); }
@@ -2664,10 +2664,16 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                   ) : null}
                 </div>
                 {canEditDeal && !acceptedAt ? (
-                  <button type="button" className="primary-button deal-telephone-approval" disabled={manualApprovalBusy}
-                    onClick={() => void handleTelephoneApproval()}>
-                    <CheckCircle2 size={16} /> {manualApprovalBusy ? "Akkoord vastleggen..." : "Telefonisch akkoord vastleggen"}
-                  </button>
+                  <div className="deal-approval-actions">
+                    <button type="button" className="primary-button" disabled={manualApprovalBusy}
+                      onClick={() => void handleTelephoneApproval("telephone")}>
+                      <CheckCircle2 size={16} /> Telefonisch akkoord vastleggen
+                    </button>
+                    <button type="button" className="primary-button" disabled={manualApprovalBusy}
+                      onClick={() => void handleTelephoneApproval("without_approval")}>
+                      Zonder akkoord doorzetten
+                    </button>
+                  </div>
                 ) : null}
                 {isNewCustomerDeal && !canEditDeal && !acceptedAt ? (
                   <label className="deal-manual-approval">

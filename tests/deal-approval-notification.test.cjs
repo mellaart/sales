@@ -75,3 +75,13 @@ test('acceptance saves both statuses and durable mail before attempting delivery
     await assert.rejects(() => approvalModule.recoverAcceptedDealApproval('approval',1), /gewijzigd/);
   } finally { await db.close(); }
 });
+
+test('manual notifications name both buttons and explain why', () => {
+ const {approvalNotificationMessage}=load('lib/deal-approval-notification.ts',{'@/lib/local-db':{},'@/lib/customer-intake-notification':{}});
+ for (const [method,buttonLabel] of [['telephone','Telefonisch akkoord vastleggen'],['without_approval','Zonder akkoord doorzetten']]) {
+  const message=approvalNotificationMessage({method,buttonLabel,reason:'Toelichting medewerker',dealId:'deal',customerName:'Klant',acceptedAt:'2026-12-11T09:00:00Z',name:'Medewerker',email:'test@example.test'},'Jesper@smarttrade.nl','sender@example.test');
+  const body=Buffer.from(message.split('\r\n\r\n')[1].replace(/\s/g,''),'base64').toString();
+  assert.ok(body.includes(`Gebruikte knop: ${buttonLabel}`));assert.match(body,/Reden: Toelichting medewerker/);
+  assert.ok(body.includes(method==='telephone'?'Telefonisch akkoord vastgelegd':'Doorgaan zonder akkoord van de klant'));
+ }
+});

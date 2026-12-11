@@ -667,9 +667,11 @@ export async function getDealApprovalForActor(
   return { approval: toSummary(request, approval) } as const;
 }
 
-export async function recordTelephoneDealApproval(dealId: string, actor: Actor, suppliedReason = "") {
-  const exempt = isProtectedAdminEmail(actor.user.email);
-  const reason = exempt ? "" : suppliedReason.trim();
+export async function recordTelephoneDealApproval(dealId: string, actor: Actor, suppliedReason = "", action: "telephone" | "without_approval" = "telephone") {
+  if (action !== "telephone" && action !== "without_approval") throw new Error("Ongeldige akkoordactie.");
+  const exempt = action === "telephone" && isProtectedAdminEmail(actor.user.email);
+  const reason = suppliedReason.trim() || (exempt ? "Klant heeft telefonisch akkoord gegeven." : "");
+  const buttonLabel = action === "telephone" ? "Telefonisch akkoord vastleggen" : "Zonder akkoord doorzetten";
   if (!exempt && (!reason || reason.length > 4000)) throw new Error("Een reden is verplicht (maximaal 4000 tekens).");
   let notificationKey: string | null = null;
   const accepted = await withTransaction(async client => {
@@ -680,7 +682,7 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
     if (!deal || !canManageDeal(actor, deal)) throw new Error("Deal niet toegankelijk.");
     if (deal.accepted_at) return deal;
     const recorder = actor.profile.full_name || actor.user.email || "Beheerder";
-    const name = `Telefonisch akkoord, vastgelegd door ${recorder}`;
+    const name = `${action === "telephone" ? "Telefonisch akkoord, vastgelegd" : "Zonder akkoord doorgezet"} door ${recorder}`;
     const approved = await client.query<DealApprovalRow>(
       `insert into public.deal_approvals (id, deal_id, created_by, status, recipient_email, contact_name, quote_snapshot, snapshot_hash, accepted_at, accepted_by_name, accepted_by_email)
        values ($1,$2,$3,'accepted',$4,$5,$6::jsonb,$7,now(),$8,$9)
@@ -698,20 +700,18 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
     );
     await client.query(
       "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
-      [`deal-telephone-approval:${approval.id}:${approval.token_version}`, JSON.stringify({method:"telephone",dealId,recordedBy:actor.user.id,recordedByName:recorder,recordedAt:approval.accepted_at,snapshotHash:approval.snapshot_hash})],
+      [`deal-telephone-approval:${approval.id}:${approval.token_version}`, JSON.stringify({method:action,buttonLabel,reason,dealId,recordedBy:actor.user.id,recordedByName:recorder,recordedAt:approval.accepted_at,snapshotHash:approval.snapshot_hash})],
     );
-    if (!exempt) {
-      notificationKey = `deal-approval-notification:telephone:${approval.id}:${approval.token_version}`;
-      await client.query(
-        "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
-        [notificationKey, JSON.stringify({status:"pending",method:"telephone_override",dealId,customerName:deal.customer_name,quoteTitle:deal.quote_title,acceptedAt:approval.accepted_at,name:recorder,email:actor.user.email,reason})],
-      );
-    }
+    notificationKey = `deal-approval-notification:telephone:${approval.id}:${approval.token_version}`;
+    await client.query(
+      "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
+      [notificationKey, JSON.stringify({status:"pending",method:action,buttonLabel,dealId,customerName:deal.customer_name,quoteTitle:deal.quote_title,acceptedAt:approval.accepted_at,name:recorder,email:actor.user.email,reason})],
+    );
     await client.query(
       `insert into public.audit_log(actor_id,actor_name,actor_email,action,entity_type,entity_id,entity_label,changed_fields,changes)
        values ($1,$2,$3,'telephone_approval','deals',$4,$5,$6,$7::jsonb)`,
       [actor.user.id,recorder,actor.user.email,dealId,deal.customer_name || deal.quote_title || dealId,
-        reason ? ["telephone_approval_reason"] : [], JSON.stringify(reason ? {telephone_approval_reason:{before:null,after:reason}} : {})],
+        ["telephone_approval_reason", "approval_button"], JSON.stringify({telephone_approval_reason:{before:null,after:reason},approval_button:{before:null,after:buttonLabel}})],
     );
     await queueLicenseIncrease(client, deal);
     return updated.rows[0];

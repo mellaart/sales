@@ -8643,7 +8643,10 @@ html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-
   .deal-implementation-details > .implementation-communication-copy { grid-column: 1 / -1; }
 }
 
-.deal-telephone-approval {
+.deal-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 20px;
 }
 

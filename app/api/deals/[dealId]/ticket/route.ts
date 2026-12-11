@@ -75,6 +75,23 @@ export async function POST(request: Request, context: Context) {
   } catch { return json({ error: "Ticketaanmaak kon niet worden bevestigd. Controleer eerst Troublefree voordat je opnieuw probeert." }, 502); }
 }
 
+export async function PUT(request: Request, context: Context) {
+  try {
+    const state = await load(request, context, true);
+    if (state.error) return state.error;
+    const input = await request.json().catch(() => null);
+    const ticketId = positiveId(typeof input?.ticketId === "string" ? input.ticketId.trim() : input?.ticketId);
+    if (!ticketId) return json({ error: "Vul een geldig numeriek ticketnummer in." }, 400);
+    // Use the creation claim so manual linking cannot overwrite an existing or pending ticket.
+    await query("insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing", [state.key, JSON.stringify({
+      ticketId: String(ticketId), source: "manual", linkedBy: state.actor!.user.id, linkedAt: new Date().toISOString(),
+    })]);
+    const saved = await query<{ payload: Ticket }>("select payload from public.app_settings where key=$1", [state.key]);
+    if (saved.rows[0]?.payload.ticketId !== String(ticketId)) return json({ error: "Er is al een ticket gekoppeld of een ticketaanmaak bezig. Vernieuw eerst de status." }, 409);
+    return json({ ticketId: String(ticketId), orderId: saved.rows[0].payload.orderId ?? null, pending: false });
+  } catch { return json({ error: "Bestaand implementatieticket koppelen mislukt." }, 500); }
+}
+
 export async function DELETE(request: Request, context: Context) {
   try {
     const access = await load(request, context, true);

@@ -8,6 +8,7 @@ type TicketState = { ticketId: string | null; orderId: string | null; pending: b
 export default function DealUpsellingTicket({ dealId, accepted, canManage, orderRevision }: { dealId: string; accepted: boolean; canManage: boolean; orderRevision: string }) {
   const [state, setState] = useState<TicketState | null>(null);
   const [orderId, setOrderId] = useState("");
+  const [existingTicketId, setExistingTicketId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
@@ -40,6 +41,21 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
     finally { setBusy(false); }
   }
 
+  async function linkTicket() {
+    if (busy || !canManage || !state || state.pending || state.ticketId) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticketId: existingTicketId.trim() }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Ticket koppelen mislukt.");
+      setState({ ...state, ticketId: data.ticketId, orderId: data.orderId, pending: false });
+      setExistingTicketId("");
+      setMessage(`Implementatie ticket ${data.ticketId} gekoppeld.`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Ticket koppelen mislukt."); }
+    finally { setBusy(false); }
+  }
+
   async function createTicket() {
     if (busy || !state) return;
     if (state.pending && !window.confirm("Heb je in Troublefree gecontroleerd dat er geen ticket is aangemaakt? Alleen dan kun je veilig opnieuw proberen.")) return;
@@ -66,7 +82,15 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
     <p>Primair label: Consultancy · Labels: Fixed fee, Consultancy</p>
     <p>Relatie: {state?.relationId ?? "Nog niet gekoppeld"} · Standaard werktype: Orderbasis</p>
     <h3>Gemaakte kosten</h3>
-    {state?.ticketId ? <p>Ticket <strong>{state.ticketId}</strong> · Billing order (verkooporder): <strong>{state.orderId}</strong></p> : <>
+    {state?.ticketId ? <p>Ticket <strong>{state.ticketId}</strong>{state.orderId ? <> · Billing order (verkooporder): <strong>{state.orderId}</strong></> : null}</p> : <>
+      {canManage ? <div className="implementation-ticket-actions">
+        <label><span className="input-label">Bestaand ticketnummer</span>
+          <input className="input" type="text" inputMode="numeric" pattern="[0-9]+" placeholder="Bijvoorbeeld 12345"
+            value={existingTicketId} onChange={event => setExistingTicketId(event.target.value)} disabled={busy || !state || state.pending} />
+        </label>
+        <button type="button" className="secondary-button" disabled={busy || !state || state.pending || !/^[1-9][0-9]*$/.test(existingTicketId.trim())} onClick={() => void linkTicket()}>Bestaand ticket koppelen</button>
+        <p>Een bestaand ticketnummer kun je al vóór klantakkoord koppelen.</p>
+      </div> : null}
       <label><span className="input-label">Billing order (verkooporder)</span><select className="input" value={orderId} onChange={event => setOrderId(event.target.value)} disabled={busy || !canManage || !state?.orders.length}>
         <option value="">Selecteer de aangemaakte order</option>
         {state?.orders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}

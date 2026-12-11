@@ -36,6 +36,7 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     new Function('module', 'exports', 'require', code)(module, module.exports, name => { assert.ok(name in dependencies, name); return dependencies[name]; });
     const context = { params: Promise.resolve({ dealId: 'deal' }) };
     const post = (body = { orderId: '456' }) => module.exports.POST(new Request('https://example.test', { method: 'POST', body: JSON.stringify(body) }), context);
+    const put = ticketId => module.exports.PUT(new Request('https://example.test', { method: 'PUT', body: JSON.stringify({ ticketId }) }), context);
     const get = () => module.exports.GET(new Request('https://example.test'), context);
     actor.ok = false; assert.equal((await get()).status, 401); assert.equal((await post()).status, 401); actor.ok = true;
     actor.user.email = 'other@example.test'; assert.equal((await post()).status, 403); actor.user.email = 'admin@example.test';
@@ -43,7 +44,25 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     deal.calculator_inputs.quoteLayout = 'calculator'; assert.equal((await post()).status, 409); deal.calculator_inputs.quoteLayout = 'assets-expansion';
     deal.calculator_inputs.quoteLayout = 'miscellaneous'; assert.equal((await get()).status, 200);
     deal.calculator_inputs.quoteLayout = 'assets-expansion';
-    deal.accepted_at = null; assert.equal((await post()).status, 409); deal.accepted_at = '2026-12-01';
+    deal.accepted_at = null; assert.equal((await post()).status, 409);
+    actor.ok = false; assert.equal((await put('123')).status, 401); actor.ok = true;
+    actor.user.email = 'other@example.test'; assert.equal((await put('123')).status, 403); actor.user.email = 'admin@example.test';
+    for (const invalid of [null, true, '', '0', '-1', '1e3', {}, '9007199254740992']) assert.equal((await put(invalid)).status, 400);
+    deal.smart_trade_relation_id = null;
+    assert.equal((await put(' 123 ')).status, 200, 'link before approval without relation or order');
+    assert.equal((await get()).body.ticketId, '123');
+    assert.equal((await get()).body.orderId, null);
+    assert.equal((await get()).body.pending, false);
+    assert.equal((await put('123')).status, 200, 'same link is idempotent');
+    assert.equal((await put('124')).status, 409, 'never overwrite another ticket');
+    assert.equal((await post()).body.alreadyCreated, true);
+    assert.equal(calls.length, 0, 'manual linking never creates an external ticket');
+    await db.exec("delete from app_settings where key='deal-ticket:deal'");
+    const linked = await Promise.all([put('123'), put('124')]);
+    assert.equal(linked.filter(result => result.status === 200).length, 1);
+    assert.equal(linked.filter(result => result.status === 409).length, 1);
+    await db.exec("delete from app_settings where key='deal-ticket:deal'");
+    deal.accepted_at = '2026-12-01';
     deal.smart_trade_relation_id = null; assert.equal((await post()).status, 400); deal.smart_trade_relation_id = 123;
     assert.equal((await post()).status, 400, 'orders must exist first');
     const batch = { status: 'pending', orders: [{ orderId: '456', reference: 'Module A' }, { orderId: '457', reference: 'Module B' }] };
@@ -94,5 +113,6 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     await db.query("update app_settings set payload=$2 where key=$1", ['deal-ticket:deal', JSON.stringify({ status: 'pending', attemptedAt: new Date().toISOString() })]);
     assert.equal((await unlink('987')).status, 409, 'never clear a pending creation');
     assert.equal((await get()).body.pending, true);
+    assert.equal((await put('123')).status, 409, 'manual linking preserves pending creation');
   } finally { await db.close(); }
 });

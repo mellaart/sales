@@ -1586,8 +1586,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                 <input className="input" type="date" value={assetDate} onChange={(event) => setAssetDate(event.target.value)} />
               </label>
               <p className="subtext">Laat leeg voor de huidige assets. Kies een datum om alle assets te zien die dan aanwezig zijn of later starten. Voor latere assets gebruiken we de contractprijs op hun startdatum.</p>
-              {selectedRelation && availableAssetDates.length > 0 ? (
-                <label className="input-wrap">
+              {selectedRelation ? (
+                <div className={styles.assetDateActions}>
+                {availableAssetDates.length > 0 ? <label className={`input-wrap ${styles.assetDateSelect}`}>
                   <span className="input-label">Startdatum uit assetgegevens kiezen</span>
                   <select className="input" value="" onChange={(event) => {
                     const date = event.target.value;
@@ -1598,16 +1599,13 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                     <option value="">Kies een startdatum</option>
                     {availableAssetDates.map((date) => <option key={date} value={date}>{date.split("-").reverse().join("-")}</option>)}
                   </select>
-                </label>
-              ) : null}
-              {selectedRelation ? (
-                <>
+                </label> : null}
                   <button type="button" className="secondary-button" disabled={loadingAssets} onClick={() => void handleSelectRelation(selectedRelation)}>
                     {loadingAssets ? "Assets laden..." : "Assets vanaf datum laden"}
                   </button>
-                  {!loadingAssets && !assetStatus ? <p className="subtext">{loadedAssetDate ? `Assets vanaf ${loadedAssetDate.split("-").reverse().join("-")}, inclusief assets die later starten.` : "Getoonde assets en contractprijzen: vandaag."}</p> : null}
-                </>
+                </div>
               ) : null}
+              {selectedRelation && !loadingAssets && !assetStatus ? <p className="subtext">{loadedAssetDate ? `Assets vanaf ${loadedAssetDate.split("-").reverse().join("-")}, inclusief assets die later starten.` : "Getoonde assets en contractprijzen: vandaag."}</p> : null}
             </div>
           ) : null}
 

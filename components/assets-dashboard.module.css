@@ -22,6 +22,27 @@
   white-space: nowrap;
 }
 
+.assetDateActions {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.assetDateSelect {
+  width: 300px;
+  max-width: 100%;
+}
+
+.assetDateActions select,
+.assetDateActions button {
+  min-height: 48px;
+}
+
+.assetDateActions button {
+  white-space: nowrap;
+}
+
 .relationResults {
   display: grid;
   gap: 12px;

@@ -11,15 +11,22 @@ select d.*, coalesce(nullif(btrim(p.full_name), ''), p.email, d.sales_name, '-')
        b.starts_at, b.ends_at,
        d.created_at >= b.starts_at and d.created_at < b.ends_at as is_new,
        d.accepted_at >= b.starts_at and d.accepted_at < b.ends_at
-         and coalesce(d.accepted_by_name, '') not like 'Zonder akkoord doorgezet%'
-         and not exists (
-           select 1 from public.app_settings s
-           where s.key like 'deal-telephone-approval:%'
-             and s.payload->>'dealId' = d.id::text
-             and s.payload->>'method' in ('without_approval', 'telephone_override')
-             and (s.payload->>'recordedAt')::timestamptz = d.accepted_at
-         ) as is_approved
-from public.deals d
+         and not d.without_customer_approval as is_approved,
+       d.accepted_at >= b.starts_at and d.accepted_at < b.ends_at
+         and d.without_customer_approval as is_forwarded
+from (
+  select original.*, (
+    coalesce(original.accepted_by_name, '') like 'Zonder akkoord doorgezet%'
+    or exists (
+      select 1 from public.app_settings s
+      where s.key like 'deal-telephone-approval:%'
+        and s.payload->>'dealId' = original.id::text
+        and s.payload->>'method' in ('without_approval', 'telephone_override')
+        and (s.payload->>'recordedAt')::timestamptz = original.accepted_at
+    )
+  ) as without_customer_approval
+  from public.deals original
+) d
 left join public.profiles p on p.id = d.user_id
 cross join bounds b
 where d.archived_at is null
@@ -38,7 +45,7 @@ export function reportWeek(now = new Date()) {
 }
 export function quoteStatus(deal, now = new Date()) {
   let status = deal.accepted_at
-    ? (String(deal.accepted_by_name || '').startsWith('Zonder akkoord doorgezet') ? 'Zonder klantakkoord doorgezet' : 'Klant akkoord')
+    ? ((deal.without_customer_approval || String(deal.accepted_by_name || '').startsWith('Zonder akkoord doorgezet')) ? 'Zonder klantakkoord doorgezet' : 'Klant akkoord')
     : !deal.approval_requested_at ? 'Nog geen akkoord gevraagd'
     : deal.approval_expires_at && new Date(deal.approval_expires_at) <= now ? 'Akkoordtermijn verlopen' : 'Wacht op klantakkoord';
   return status + (deal.archived_at ? ' (gearchiveerd)' : '');
@@ -50,8 +57,9 @@ export function buildQuoteReport(deals, now = new Date()) {
   const period = `${date(start)} t/m ${date(last)}`;
   const fresh = deals.filter(d=>d.is_new);
   const approved = deals.filter(d=>d.is_approved);
+  const forwarded = deals.filter(d=>d.is_forwarded);
   const open = deals.filter(d=>!d.archived_at);
-  const intro = `Nieuwe offertes en offertes die afgelopen week goedgekeurd zijn (${period}): ${fresh.length} nieuwe offertes en ${approved.length} goedgekeurde offertes. Hieronder staan per offerte de klant, module of titel, aanvrager, bedrag, datum en huidige status.`;
+  const intro = `Nieuwe offertes en offertes die afgelopen week goedgekeurd zijn (${period}): ${fresh.length} nieuwe offertes en ${approved.length} goedgekeurde offertes; daarnaast ${forwarded.length} offertes die zonder klantakkoord zijn doorgezet. Hieronder staan per offerte de klant, module of titel, aanvrager, bedrag, datum en huidige status.`;
   const columns = ['Klant','Module / titel offerte','Aanvrager (contactpersoon)','Consultant','Bedrag','Datum','Huidige status'];
   const section = (title, items, dateField) => {
     const rows = items.map(d=>[
@@ -64,8 +72,8 @@ export function buildQuoteReport(deals, now = new Date()) {
       html: `<h2>${html(title)}</h2>${rows.length ? `<table cellpadding="8" cellspacing="0" border="1" style="border-collapse:collapse;border-color:#dbe3ec"><thead><tr>${columns.map(c=>`<th align="left">${html(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(v=>`<td>${html(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p>Geen offertes in deze categorie.</p>'}`,
     };
   };
-  const sections = [section('Nieuwe offertes (aanmaakdatum)',fresh,'created_at'),section('Afgelopen week goedgekeurde offertes (akkoorddatum)',approved,'accepted_at'),section('Alle openstaande deals (aanmaakdatum)',open,'created_at')];
-  const note = 'Nieuwe offertes zijn gebaseerd op de aanmaakdatum in Sales; dit bevestigt niet dat de offerte is verzonden. Openstaande deals zijn alle niet-gearchiveerde deals. Doorzetten zonder klantakkoord telt niet als goedgekeurde offerte.';
+  const sections = [section('Nieuwe offertes (aanmaakdatum)',fresh,'created_at'),section('Afgelopen week goedgekeurde offertes (akkoorddatum)',approved,'accepted_at'),section('Afgelopen week zonder klantakkoord doorgezette offertes (doorzetdatum)',forwarded,'accepted_at'),section('Alle openstaande deals (aanmaakdatum)',open,'created_at')];
+  const note = 'Nieuwe offertes zijn gebaseerd op de aanmaakdatum in Sales; dit bevestigt niet dat de offerte is verzonden. Openstaande deals zijn alle niet-gearchiveerde deals. Offertes die zonder klantakkoord zijn doorgezet staan apart in het weekoverzicht, op basis van de doorzetdatum.';
   return {subject:`Weekrapportage offertes - ${period}`, text:[intro,...sections.map(s=>s.text),note,'Smart Trade Sales'].join('\n\n'),html:`<div style="font-family:Calibri,Arial,sans-serif;color:#172033"><p>${html(intro)}</p>${sections.map(s=>s.html).join('')}<p>${html(note)}</p><p>Smart Trade Sales</p></div>`};
 }
 
@@ -76,7 +84,7 @@ export async function sendWeeklyQuoteReport({pool, dryRun, force, send, now = ne
   const report = buildQuoteReport(deals,now);
   const {rows} = await pool.query('select payload from public.app_settings where key = $1',[key]);
   const sent = force ? [] : [...(rows[0]?.payload?.sentRecipients || [])];
-  console.log(`${report.subject}; ontvangers: ${REPORT_RECIPIENTS.join(', ')}; nieuw: ${deals.filter(d=>d.is_new).length}; akkoord: ${deals.filter(d=>d.is_approved).length}; open: ${deals.filter(d=>!d.archived_at).length}`);
+  console.log(`${report.subject}; ontvangers: ${REPORT_RECIPIENTS.join(', ')}; nieuw: ${deals.filter(d=>d.is_new).length}; akkoord: ${deals.filter(d=>d.is_approved).length}; zonder klantakkoord doorgezet: ${deals.filter(d=>d.is_forwarded).length}; open: ${deals.filter(d=>!d.archived_at).length}`);
   if (dryRun) return;
   for (const email of REPORT_RECIPIENTS) {
     if (sent.includes(email)) continue;

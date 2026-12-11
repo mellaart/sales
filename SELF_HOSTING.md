@@ -231,7 +231,8 @@ ook een weekrapportage naar martijn@troublefree.nl en jesper@smarttrade.nl.
 Bovenaan staan aantallen en overzichten van nieuwe en goedgekeurde offertes over
 de vorige kalenderweek (maandag t/m zondag), daarna alle niet-gearchiveerde deals.
 Nieuwe offertes worden geselecteerd op aanmaakdatum, goedgekeurde op akkoorddatum;
-doorzetten zonder klantakkoord telt niet als goedkeuring. Ook inmiddels gearchiveerde
+offertes die zonder klantakkoord zijn doorgezet krijgen een aparte sectie en telling
+op basis van de doorzetdatum, met de status Zonder klantakkoord doorgezet. Ook inmiddels gearchiveerde
 offertes worden in de weekselecties meegenomen. Bedragen staan apart per maand en
 eenmalig. Aanvrager is de contactpersoon; de consultant wordt apart vermeld.
 

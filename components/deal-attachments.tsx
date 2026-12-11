@@ -5,21 +5,52 @@ import { DEAL_ATTACHMENT_ACCEPT, DEAL_ATTACHMENT_MAX_COUNT, DEAL_ATTACHMENT_MAX_
 
 export function PendingAttachmentPicker({ value, onChange, disabled = false, actions, actionsClassName }: { value: PendingDealAttachment[]; onChange: (value: PendingDealAttachment[]) => void; disabled?: boolean; actions?: ReactNode; actionsClassName?: string }) {
   const input = useRef<HTMLInputElement>(null);
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
-  return <div className="deal-attachments">
-    <input ref={input} hidden type="file" multiple accept={DEAL_ATTACHMENT_ACCEPT} disabled={disabled} onChange={event => {
-      const files = Array.from(event.target.files ?? []);
-      event.target.value = "";
+  useEffect(() => {
+    if (disabled) { dragDepth.current = 0; setDragging(false); }
+  }, [disabled]);
+  function addFiles(files: File[]) {
+      if (disabled || files.length === 0) return;
       const invalid = files.map(validateDealAttachment).find(Boolean);
       if (invalid) { setError(invalid); return; }
       if (value.length + files.length > DEAL_ATTACHMENT_MAX_COUNT || [...value.map(item => item.file), ...files].reduce((sum, file) => sum + file.size, 0) > DEAL_ATTACHMENT_MAX_TOTAL) { setError("Maximaal 10 bijlagen en 50 MB per deal."); return; }
       setError("");
       onChange([...value, ...files.map(file => ({ id: crypto.randomUUID(), file, fileName: file.name, fileSize: file.size, sendWithQuote: false }))]);
+  }
+  return <div className={`deal-attachments deal-attachment-dropzone${dragging && !disabled ? " is-dragging" : ""}`}
+    onDragEnter={event => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      if (!disabled) { dragDepth.current += 1; setDragging(true); }
+    }}
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+    }}
+    onDragLeave={event => {
+      event.preventDefault();
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragging(false);
+    }}
+    onDrop={event => {
+      event.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
+      addFiles(Array.from(event.dataTransfer.files));
+    }}>
+    <input ref={input} hidden type="file" multiple accept={DEAL_ATTACHMENT_ACCEPT} disabled={disabled} onChange={event => {
+      const files = Array.from(event.target.files ?? []);
+      event.target.value = "";
+      addFiles(files);
     }} />
     <div className={actionsClassName}>
       {actions}
       <button type="button" className="primary-button" disabled={disabled} onClick={() => input.current?.click()}><Paperclip size={16} /> Bijlage toevoegen</button>
     </div>
+    <p className="subtext" aria-live="polite">{dragging && !disabled ? "Laat los om de bijlagen toe te voegen." : "Sleep bijlagen hierheen of klik op Bijlage toevoegen."}</p>
     {value.map(item => <div className="deal-attachment-row" key={item.id}>
       <span>{item.fileName}</span>
       <label><input type="checkbox" checked={item.sendWithQuote} disabled={disabled} onChange={event => onChange(value.map(row => row.id === item.id ? { ...row, sendWithQuote: event.target.checked } : row))} /> Meesturen met offerte</label>

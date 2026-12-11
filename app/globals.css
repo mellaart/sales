@@ -8663,6 +8663,18 @@ html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-
   justify-items: start;
   min-width: 0;
 }
+.deal-attachment-dropzone {
+  border-radius: 12px;
+  outline: 2px dashed transparent;
+  outline-offset: 6px;
+  transition: outline-color 150ms ease, background-color 150ms ease;
+}
+
+.deal-attachment-dropzone.is-dragging {
+  outline-color: #60a5fa;
+  background-color: rgba(59, 130, 246, 0.12);
+}
+
 .deal-attachment-row {
   display: flex;
   align-items: center;

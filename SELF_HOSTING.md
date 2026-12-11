@@ -223,3 +223,19 @@ idempotent gezet en teruggelezen. Pas als alle einddatums bevestigd zijn, is de
 pakketwissel voltooid. Bij een onduidelijke assetaanmaak blijft de bestaande
 handmatige controle van de `pending`-registratie nodig; verwijder zulke regels of
 bronreserveringen niet zonder eerst de werkelijke Smart Trade-status te controleren.
+
+## Wekelijkse offerterapportage
+
+De maandagtaak om 08:00 (Europe/Amsterdam) verstuurt na de persoonlijke dealmails
+ook een weekrapportage naar martijn@troublefree.nl en jesper@smarttrade.nl.
+Bovenaan staan aantallen en overzichten van nieuwe en goedgekeurde offertes over
+de vorige kalenderweek (maandag t/m zondag), daarna alle niet-gearchiveerde deals.
+Nieuwe offertes worden geselecteerd op aanmaakdatum, goedgekeurde op akkoorddatum;
+doorzetten zonder klantakkoord telt niet als goedkeuring. Ook inmiddels gearchiveerde
+offertes worden in de weekselecties meegenomen. Bedragen staan apart per maand en
+eenmalig. Aanvrager is de contactpersoon; de consultant wordt apart vermeld.
+
+`npm run mail:open-deals -- --dry-run` controleert beide rapportages zonder verzending.
+Een database-lock voorkomt gelijktijdige runs. De rapportage bewaart per kalenderweek
+en ontvanger of verzending is geslaagd; `--force` verstuurt beide mailtypen opnieuw.
+Test: `node --test tests/weekly-quote-report.test.cjs`.

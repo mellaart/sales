@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import pg from "pg";
+import { sendWeeklyQuoteReport } from "./weekly-quote-report.mjs";
 
 const { Pool } = pg;
 const TIME_ZONE = "Europe/Amsterdam";
@@ -211,9 +212,9 @@ function base64Lines(value) {
   return Buffer.from(value, "utf8").toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "";
 }
 
-function mimeMessage(profile, deals, dateLabel) {
+function mimeMessage(profile, deals, dateLabel, report) {
   const boundary = `smart-trade-${randomUUID()}`;
-  const subject = `Openstaande deals - ${deals.length} ${deals.length === 1 ? "deal" : "deals"}`;
+  const subject = report?.subject ?? `Openstaande deals - ${deals.length} ${deals.length === 1 ? "deal" : "deals"}`;
   const recipient = String(profile.email).trim().toLowerCase();
   const domain = sender.split("@")[1] || "sales.troublefree.nl";
 
@@ -230,13 +231,13 @@ function mimeMessage(profile, deals, dateLabel) {
     'Content-Type: text/plain; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
     "",
-    base64Lines(buildText(profile, deals, dateLabel)),
+    base64Lines(report?.text ?? buildText(profile, deals, dateLabel)),
     "",
     `--${boundary}`,
     'Content-Type: text/html; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
     "",
-    base64Lines(buildHtml(profile, deals, dateLabel)),
+    base64Lines(report?.html ?? buildHtml(profile, deals, dateLabel)),
     "",
     `--${boundary}--`,
     "",
@@ -437,7 +438,21 @@ async function main() {
 }
 
 try {
-  await main();
+  // Hold a session lock across both mailings to prevent overlapping cron runs.
+  const lock = await pool.connect();
+  try {
+    const { rows } = await lock.query("select pg_try_advisory_lock(730081) as locked");
+    if (rows[0].locked) {
+      await main();
+      await sendWeeklyQuoteReport({pool, dryRun, force, send: (email, report) =>
+        sendWithSendmail(mimeMessage({email}, [], "", report))});
+    } else {
+      console.log("Wekelijkse mailtaak draait al; overgeslagen.");
+    }
+  } finally {
+    await lock.query("select pg_advisory_unlock(730081)");
+    lock.release();
+  }
 } finally {
   await pool.end();
 }

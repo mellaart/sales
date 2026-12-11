@@ -1,6 +1,6 @@
 import jsPDF from "jspdf";
 import { getWorldlineGuidanceBlocks } from "@/lib/worldline-quote";
-import { getAssetExpansionTotals, getAssetExpansionUnitAmount } from "@/lib/asset-expansions";
+import { isMiscellaneousOnly, getAssetExpansionTotals, getAssetExpansionUnitAmount } from "@/lib/asset-expansions";
 import { loadPdfImage, type PdfImageAsset } from "@/lib/pdf-image";
 import { DEFAULT_PRICE_CONFIG, getDefaultModuleWorkItems, type ExpansionWorkItemConfig, type ExpansionWorkItemKey } from "@/lib/price-config";
 import { euro } from "@/lib/pricing";
@@ -329,7 +329,9 @@ function addQuoteHeader(
       subjectTitle = prefix.replace(/[\s:|–—-]+$/, "") || "Offerte";
     }
   }
-  const titleLines = customerTitle ? [subjectTitle, customerTitle] : [subjectTitle];
+  const titleLines = customerTitle && /^(uitbreidingen|diversen)$/i.test(subjectTitle)
+    ? [customerTitle]
+    : customerTitle ? [subjectTitle, customerTitle] : [subjectTitle];
   const widestTitle = Math.max(...titleLines.map(line => doc.getTextWidth(line)));
   // Fit both logical lines to the page instead of breaking a relationship name.
   doc.setFontSize(Math.min(20, 20 * 178 / Math.max(178, widestTitle)));
@@ -864,6 +866,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
   const isCompactLayout = layout.key === "compact";
   const isAssetsExpansionLayout = layout.key === "assets-expansion";
   const expansionLines = input.assetsExpansion?.lines ?? [];
+  const miscellaneousOnly = isAssetsExpansionLayout && isMiscellaneousOnly(expansionLines);
   const text = getOfferTextBlocks(input);
   const licenseRows = getLicenseRows(input);
   const supportRows = getSupportRows(input);
@@ -891,7 +894,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
     getTroublefreeBadgeDataUrl(),
   ]);
 
-  let y = addQuoteHeader(doc, input, layout.name, logoDataUrl);
+  let y = addQuoteHeader(doc, input, miscellaneousOnly ? "Diversen" : layout.name, logoDataUrl);
 
   y = addParagraph(doc, text.greeting, y);
   y = addParagraph(doc, text.intro, y);
@@ -899,7 +902,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
   if (isAssetsExpansionLayout && expansionLines.length > 0) {
     const expansionTravelCostTotal = input.includeTravelCosts ? input.travelCostTotal ?? 0 : 0;
     y = addExpansionPriceTable(doc, getExpansionSectionTitle(expansionLines), expansionLines, y + 2, expansionTravelCostTotal);
-    if (input.assetsExpansion?.priceComparison) {
+    if (!miscellaneousOnly && input.assetsExpansion?.priceComparison) {
       y = addExpansionCurrentBreakdown(doc, input.assetsExpansion.priceComparison, y + 1);
       y = addExpansionPriceComparison(doc, input.assetsExpansion.priceComparison, expansionLines, y + 1);
     }
@@ -929,7 +932,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
 
     const fileName = `${(input.customerName || "offerte-uitbreiding-smart-trade")
       .replace(/\s+/g, "-")
-      .toLowerCase()}-offerte-uitbreiding.pdf`;
+      .toLowerCase()}-offerte-${miscellaneousOnly ? "diversen" : "uitbreiding"}.pdf`;
 
     return { doc, fileName };
   }

@@ -13,7 +13,7 @@ import { usePricingConfig } from "@/components/pricing-provider";
 import { StatusPill } from "@/components/ui";
 import { INSPECTION_ADMINISTRATION_ARTICLES, getInspectionAdministrationLines, getAdministrationNames } from "@/lib/inspection-administrations";
 import { EXTRA_ADMINISTRATION_ARTICLES, EXTRA_ADMINISTRATION_MONTHLY_PRICES, getExtraAdministrationLines } from "@/lib/extra-administrations";
-import { getAssetExpansionTotals } from "@/lib/asset-expansions";
+import { isMiscellaneousOnly, getAssetExpansionTotals } from "@/lib/asset-expansions";
 import { createDealWithFallback } from "@/lib/deal-storage";
 import { getTravelCostQuoteForPostcode, normalizePostcodePrefix, type EditablePricingConfig } from "@/lib/price-config";
 import {
@@ -1193,7 +1193,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
         user_id: user.id,
         customer_name: selectedRelation.name,
         smart_trade_relation_id: Number(selectedRelation.id),
-        quote_title: `${pinQuote ? `Offerte ${worldlineQuote.product.trim()}` : "Uitbreidingen"} ${selectedRelation.name}`,
+        quote_title: `${pinQuote ? `Offerte ${worldlineQuote.product.trim()}` : isMiscellaneousOnly(assetDealLines) ? "Diversen" : "Uitbreidingen"} ${selectedRelation.name}`,
         contact_name: dealContactName.trim() || null,
         sales_name: getUserDisplayName(user, profile),
         package_key: activeResult.key,
@@ -1236,7 +1236,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             administrationName: inspectionAdministration ? inspectionName || undefined : selectedAdministration || undefined,
             currentPackageName: selectedPackageName,
             targetPackageName: activeResult.name,
-            priceComparison: pinQuote ? undefined : {
+            priceComparison: pinQuote || isMiscellaneousOnly(assetDealLines) ? undefined : {
               source: relationCurrentPrices.source,
               currentMonthly: currentCompleteMonthly,
               newMonthly: newCompleteMonthly,

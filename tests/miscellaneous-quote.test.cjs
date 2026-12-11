@@ -1,0 +1,42 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const parsePdf = require('pdf-parse/lib/pdf-parse');
+const cache = new Map();
+function load(file) {
+  const absolute = path.resolve(file);
+  if (cache.has(absolute)) return cache.get(absolute).exports;
+  const module = { exports: {} }; cache.set(absolute, module);
+  const source = ts.transpileModule(fs.readFileSync(absolute, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
+  new Function('module', 'exports', 'require', source)(module, module.exports, name => name.startsWith('@/') ? load(name.slice(2) + '.ts') : require(name));
+  return module.exports;
+}
+const { isMiscellaneousOnly } = load('lib/asset-expansions.ts');
+const miscellaneous = { group: 'Diversen', label: 'Aanpassen orderformulier', miscellaneousKind: 'consultancy', cadence: 'once', quantity: 1, amount: 125 };
+test('only populated miscellaneous selections use the miscellaneous layout', () => {
+  assert.equal(isMiscellaneousOnly(), false);
+  assert.equal(isMiscellaneousOnly([miscellaneous]), true);
+  assert.equal(isMiscellaneousOnly([{ ...miscellaneous, amount: 0 }]), true);
+  assert.equal(isMiscellaneousOnly([miscellaneous, { ...miscellaneous, group: 'Modules' }]), false);
+});
+test('existing miscellaneous quotes omit subscription comparisons and the expansion heading; mixed quotes retain comparisons', async () => {
+  const { createQuotePdfFile } = load('lib/pdf.ts');
+  const input = {
+    quoteTitle: 'Uitbreidingen Zee van Hout en meer BV', customerName: 'Zee van Hout en meer BV', contactName: 'Test', salesName: 'Test Consultant',
+    includeVat: false, totalUsers: 0, selectedModules: [], quoteLayout: 'assets-expansion',
+    result: { name: 'Basic', key: 'basic', implementationAfterAdjustment: 125 },
+    assetsExpansion: { lines: [miscellaneous], guidanceText: 'Aanpassing volgens de besproken wensen.', priceComparison: { currentMonthly: 605.45, newMonthly: 605.45, currentAnnual: 0, newAnnual: 0, source: 'contracts', currentPackageMonthly: 605.45, currentCustomerPortalMonthly: 0, currentSmartConnectMonthly: 0 } },
+  };
+  const file = await createQuotePdfFile(input);
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, bytes);
+  const { text } = await parsePdf(bytes);
+  assert.match(file.name, /offerte-diversen.pdf$/);
+  for (const value of ['Diversen', 'Zee van Hout en meer BV', 'Aanpassen orderformulier', '125,00', 'Aanpassing volgens']) assert.ok(text.includes(value), value);
+  for (const value of ['Uitbreidingen', 'Huidige prijsopbouw', 'Prijsvergelijking', '605,45', 'Functionaliteiten / pakketkeuze']) assert.ok(!text.includes(value), value);
+  const mixed = await createQuotePdfFile({ ...input, assetsExpansion: { ...input.assetsExpansion, lines: [miscellaneous, { group: 'Modules', label: 'Extra module', cadence: 'monthly', quantity: 1, amount: 20 }] } });
+  const mixedText = (await parsePdf(Buffer.from(await mixed.arrayBuffer()))).text;
+  assert.match(mixedText, /Huidige prijsopbouw/); assert.match(mixedText, /Prijsvergelijking/);
+});

@@ -26,3 +26,7 @@ export function getAssetExpansionUnitAmount(line: AssetExpansionLine) {
 
   return Number(line.amount || 0) / quantity;
 }
+
+export function isMiscellaneousOnly(lines: AssetExpansionLine[] = []) {
+  return lines.length > 0 && lines.every((line) => line.group === "Diversen");
+}

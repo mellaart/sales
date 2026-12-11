@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { isMiscellaneousOnly } from "@/lib/asset-expansions";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Archive,
@@ -31,7 +32,7 @@ import {
 import { StatusPill } from "@/components/ui";
 import { useAuth } from "@/components/auth-provider";
 
-type DealFilter = "all" | "expansion" | "calculator";
+type DealFilter = "all" | "expansion" | "miscellaneous" | "calculator";
 type ArchiveView = "active" | "archived";
 
 const dealDateFormatter = new Intl.DateTimeFormat("nl-NL", {
@@ -44,14 +45,19 @@ function isExpansionDeal(deal: DealRecord) {
   return deal.calculator_inputs?.quoteLayout === "assets-expansion" && Boolean(deal.calculator_inputs.assetsExpansion?.lines?.length);
 }
 
+function isMiscellaneousDeal(deal: DealRecord) {
+  return isExpansionDeal(deal) && isMiscellaneousOnly(deal.calculator_inputs?.assetsExpansion?.lines);
+}
+
 function getDealTypeLabel(deal: DealRecord) {
-  return isExpansionDeal(deal) ? "Uitbreiding" : "Calculator";
+  return isMiscellaneousDeal(deal) ? "Diversen" : isExpansionDeal(deal) ? "Uitbreiding" : "Calculator";
 }
 
 function getDealMeta(deal: DealRecord) {
   const expansionLines = deal.calculator_inputs?.assetsExpansion?.lines;
 
   if (deal.calculator_inputs?.quoteLayout === "assets-expansion" && expansionLines?.length) {
+    if (isMiscellaneousDeal(deal)) return `${deal.quote_title} · Diversen · ${expansionLines.length} regel(s)`;
     const lineLabel = expansionLines.length === 1 ? "1 uitbreidingsregel" : `${expansionLines.length} uitbreidingsregels`;
     return `${deal.quote_title} · Uitbreiding · ${lineLabel}`;
   }
@@ -180,7 +186,8 @@ export default function DealsDashboard() {
   const filteredDeals = useMemo(() => {
     const q = query.trim().toLowerCase();
     return visibleDeals.filter((deal) => {
-      if (dealFilter === "expansion" && !isExpansionDeal(deal)) return false;
+      if (dealFilter === "miscellaneous" && !isMiscellaneousDeal(deal)) return false;
+      if (dealFilter === "expansion" && (!isExpansionDeal(deal) || isMiscellaneousDeal(deal))) return false;
       if (dealFilter === "calculator" && isExpansionDeal(deal)) return false;
       if (!q) return true;
 
@@ -206,9 +213,12 @@ export default function DealsDashboard() {
 
   const visibleExpansionDeals = visibleDeals.filter(isExpansionDeal).length;
 
+  const visibleMiscellaneousDeals = visibleDeals.filter(isMiscellaneousDeal).length;
+
   const filterOptions: Array<{ key: DealFilter; label: string; count: number }> = [
     { key: "all", label: "Alles", count: visibleDeals.length },
-    { key: "expansion", label: "Uitbreidingen", count: visibleExpansionDeals },
+    { key: "expansion", label: "Uitbreidingen", count: visibleExpansionDeals - visibleMiscellaneousDeals },
+    { key: "miscellaneous", label: "Diversen", count: visibleMiscellaneousDeals },
     { key: "calculator", label: "Calculator", count: visibleDeals.length - visibleExpansionDeals },
   ];
 
@@ -376,7 +386,7 @@ export default function DealsDashboard() {
                   ? "Alle types"
                   : dealFilter === "expansion"
                     ? "Uitbreidingen"
-                    : "Calculator"}
+                    : dealFilter === "miscellaneous" ? "Diversen" : "Calculator"}
             </StatusPill>
           </div>
 

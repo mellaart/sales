@@ -40,7 +40,7 @@ import {
   Users,
 } from "lucide-react";
 import { createQuotePdfFile, exportQuotePdf } from "@/lib/pdf";
-import { getAssetExpansionTotals } from "@/lib/asset-expansions";
+import { isMiscellaneousOnly, getAssetExpansionTotals } from "@/lib/asset-expansions";
 import { exportCustomerIntakePdf } from "@/lib/customer-intake-pdf";
 import { splitCustomerContactName, type CustomerIntakeSummary } from "@/lib/customer-intake";
 import type { DealApprovalStatus, DealApprovalSummary } from "@/lib/deal-approval";
@@ -657,6 +657,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const quotedUserCount = isAssetsExpansionDeal ? smartTradeExtraUsers : totalUsers;
   const expansionTotals = useMemo(() => getAssetExpansionTotals(assetsExpansion?.lines ?? []), [assetsExpansion]);
   const expansionPriceComparison = useMemo(() => {
+    if (isMiscellaneousOnly(assetsExpansion?.lines)) return null;
     const comparison = assetsExpansion?.priceComparison;
     if (!comparison) return null;
 
@@ -2579,8 +2580,8 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                         className={`quote-layout-option ${active ? "active" : ""}`}
                         onClick={() => setQuoteLayout(layout.key)}
                       >
-                        <strong>{layout.name}</strong>
-                        <span>{layout.description}</span>
+                        <strong>{layout.key === "assets-expansion" && isMiscellaneousOnly(assetsExpansion?.lines) ? "Diversen" : layout.name}</strong>
+                        <span>{layout.key === "assets-expansion" && isMiscellaneousOnly(assetsExpansion?.lines) ? "Offerte voor de opgegeven werkzaamheden en kosten bij Diversen." : layout.description}</span>
                       </button>
                     );
                   })}

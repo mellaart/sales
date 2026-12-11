@@ -234,7 +234,7 @@ Nieuwe offertes worden geselecteerd op aanmaakdatum, goedgekeurde op akkoorddatu
 offertes die zonder klantakkoord zijn doorgezet krijgen een aparte sectie en telling
 op basis van de doorzetdatum, met de status Zonder klantakkoord doorgezet. Ook inmiddels gearchiveerde
 offertes worden in de weekselecties meegenomen. Bedragen staan apart per maand en
-eenmalig. Aanvrager is de contactpersoon; de consultant wordt apart vermeld.
+eenmalig. De consultant wordt apart vermeld.
 
 `npm run mail:open-deals -- --dry-run` controleert beide rapportages zonder verzending.
 Een database-lock voorkomt gelijktijdige runs. De rapportage bewaart per kalenderweek

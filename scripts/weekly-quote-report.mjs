@@ -59,11 +59,11 @@ export function buildQuoteReport(deals, now = new Date()) {
   const approved = deals.filter(d=>d.is_approved);
   const forwarded = deals.filter(d=>d.is_forwarded);
   const open = deals.filter(d=>!d.archived_at);
-  const intro = `Nieuwe offertes en offertes die afgelopen week goedgekeurd zijn (${period}): ${fresh.length} nieuwe offertes en ${approved.length} goedgekeurde offertes; daarnaast ${forwarded.length} offertes die zonder klantakkoord zijn doorgezet. Hieronder staan per offerte de klant, module of titel, aanvrager, bedrag, datum en huidige status.`;
-  const columns = ['Klant','Module / titel offerte','Aanvrager (contactpersoon)','Consultant','Bedrag','Datum','Huidige status'];
+  const intro = `Nieuwe offertes en offertes die afgelopen week goedgekeurd zijn (${period}): ${fresh.length} nieuwe offertes en ${approved.length} goedgekeurde offertes; daarnaast ${forwarded.length} offertes die zonder klantakkoord zijn doorgezet. Hieronder staan per offerte de klant, module of titel, consultant, bedrag, datum en huidige status.`;
+  const columns = ['Klant','Module / titel offerte','Consultant','Bedrag','Datum','Huidige status'];
   const section = (title, items, dateField) => {
     const rows = items.map(d=>[
-      d.customer_name || '-', d.quote_title || d.package_name || '-', d.contact_name || '-', d.consultant_name || '-',
+      d.customer_name || '-', d.quote_title || d.package_name || '-', d.consultant_name || '-',
       `${euro(d.monthly_total)} per maand; ${euro(d.implementation_total)} eenmalig${d.include_vat ? ' (incl. btw)' : ' (excl. btw)'}`,
       date(d[dateField]), quoteStatus(d, now),
     ]);

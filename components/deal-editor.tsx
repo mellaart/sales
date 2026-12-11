@@ -2580,8 +2580,8 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                         className={`quote-layout-option ${active ? "active" : ""}`}
                         onClick={() => setQuoteLayout(layout.key)}
                       >
-                        <strong>{layout.key === "assets-expansion" && isMiscellaneousOnly(assetsExpansion?.lines) ? "Diversen" : layout.name}</strong>
-                        <span>{layout.key === "assets-expansion" && isMiscellaneousOnly(assetsExpansion?.lines) ? "Offerte voor de opgegeven werkzaamheden en kosten bij Diversen." : layout.description}</span>
+                        <strong>{layout.name}</strong>
+                        <span>{layout.description}</span>
                       </button>
                     );
                   })}

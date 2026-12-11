@@ -458,8 +458,8 @@ export default function ApiPullTestDashboard({ moduleKey }: { moduleKey: ApiTest
         {moduleKey === "relations" ? <RelationCreateTestForm /> : null}
         {moduleKey === "orders" ? <OrderCreateTestForm /> : null}
 
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 340px) minmax(0, 1fr)", gap: 24, alignItems: "start" }}>
-          <aside className="card panel" style={{ position: "sticky", top: 92 }}>
+        <div className="api-test-layout">
+          <aside className="card panel api-test-sidebar">
             <label className="input-wrap" style={{ marginBottom: 12 }}><span className="input-label">Zoeken</span><input className="input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="articles, orders, relations" /></label>
             <label className="input-wrap" style={{ marginBottom: 18 }}><span className="input-label">Groep</span><select className="input" value={tag} onChange={(event) => setTag(event.target.value)}><option value="">Alle groepen</option>{tags.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
             <div className="kpi-title" style={{ marginBottom: 10 }}>{filteredEndpoints.length} routes</div>
@@ -476,8 +476,8 @@ export default function ApiPullTestDashboard({ moduleKey }: { moduleKey: ApiTest
           <main className="stack-4" style={{ minWidth: 0 }}>
             <form className="card panel" onSubmit={handlePull}>
               <div className="top-row"><div><div className="eyebrow">GET</div><h2 className="headline">{selectedEndpoint?.path ?? "Geen route geselecteerd"}</h2><p className="subtext">{selectedEndpoint?.summary ?? ""}</p></div><div className="icon-badge"><Server size={26} /></div></div>
-              {selectedEndpoint?.pathParams.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 16 }}>{selectedEndpoint.pathParams.map((name) => <label key={name} className="input-wrap"><span className="input-label">{name}</span><input className="input" value={pathValues[name] ?? ""} onChange={(event) => setPathValues((current) => ({ ...current, [name]: event.target.value }))} required /></label>)}</div> : null}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+              {selectedEndpoint?.pathParams.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 12, marginBottom: 16 }}>{selectedEndpoint.pathParams.map((name) => <label key={name} className="input-wrap"><span className="input-label">{name}</span><input className="input" value={pathValues[name] ?? ""} onChange={(event) => setPathValues((current) => ({ ...current, [name]: event.target.value }))} required /></label>)}</div> : null}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 12 }}>
                 <label className="input-wrap"><span className="input-label">Querystring</span><input className="input" value={queryString} onChange={(event) => setQueryString(event.target.value)} placeholder="page=1&per_page=25&include=contactAddress" /></label>
                 {moduleKey === "relations" && selectedEndpoint?.path === "/relations" ? (
                   <label className="input-wrap">

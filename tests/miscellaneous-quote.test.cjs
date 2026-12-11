@@ -21,7 +21,7 @@ test('only populated miscellaneous selections use the miscellaneous layout', () 
   assert.equal(isMiscellaneousOnly([{ ...miscellaneous, amount: 0 }]), true);
   assert.equal(isMiscellaneousOnly([miscellaneous, { ...miscellaneous, group: 'Modules' }]), false);
 });
-test('existing miscellaneous quotes omit subscription comparisons and the expansion heading; mixed quotes retain comparisons', async () => {
+test('automatic miscellaneous layout omits comparisons while explicit expansions retain them', async () => {
   const { createQuotePdfFile } = load('lib/pdf.ts');
   const input = {
     quoteTitle: 'Uitbreidingen Zee van Hout en meer BV', customerName: 'Zee van Hout en meer BV', contactName: 'Test', salesName: 'Test Consultant',
@@ -29,7 +29,8 @@ test('existing miscellaneous quotes omit subscription comparisons and the expans
     result: { name: 'Basic', key: 'basic', implementationAfterAdjustment: 125 },
     assetsExpansion: { lines: [miscellaneous], guidanceText: 'Aanpassing volgens de besproken wensen.', priceComparison: { currentMonthly: 605.45, newMonthly: 605.45, currentAnnual: 0, newAnnual: 0, source: 'contracts', currentPackageMonthly: 605.45, currentCustomerPortalMonthly: 0, currentSmartConnectMonthly: 0 } },
   };
-  const file = await createQuotePdfFile(input);
+  const { getInitialQuoteLayout } = load('lib/quote-layouts.ts');
+  const file = await createQuotePdfFile({ ...input, quoteLayout: getInitialQuoteLayout(input.quoteLayout, input.assetsExpansion.lines) });
   const bytes = Buffer.from(await file.arrayBuffer());
   if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, bytes);
   const { text, numpages } = await parsePdf(bytes);
@@ -57,6 +58,8 @@ test('quote layouts expose separate buttons and auto-select miscellaneous for ne
   assert.equal(getInitialQuoteLayout('assets-expansion', [miscellaneous, { group: 'Modules' }]), 'assets-expansion');
   assert.equal(getInitialQuoteLayout('assets-expansion', []), 'assets-expansion');
   assert.equal(getInitialQuoteLayout('standard'), 'standard');
+  assert.equal(getInitialQuoteLayout('assets-expansion', [miscellaneous], true), 'assets-expansion');
+  assert.equal(getInitialQuoteLayout('miscellaneous', [miscellaneous], true), 'miscellaneous');
   for (const key of ['assets-expansion', 'miscellaneous']) assert.equal(isAssetQuoteLayout(key), true);
   for (const key of ['standard', 'compact', undefined]) assert.equal(isAssetQuoteLayout(key), false);
 });
@@ -81,4 +84,19 @@ test('explicit miscellaneous layout retains all quoted costs and omits subscript
   assert.match(text, /Aanpassen orderformulier/);
   assert.match(text, /125,00/);
   assert.doesNotMatch(text, /Huidige prijsopbouw|Prijsvergelijking|Functionaliteiten \/ pakketkeuze/);
+});
+
+test('choosing Uitbreidingen keeps the full quote even when all lines are miscellaneous', async () => {
+  const { createQuotePdfFile } = load('lib/pdf.ts');
+  const file = await createQuotePdfFile({
+    quoteTitle: 'Uitbreidingen Testbedrijf', customerName: 'Testbedrijf', contactName: 'Test', salesName: 'Test Consultant',
+    salesWorkdays: 'ma - di - wo - do - vr', salesEmail: 'consultant@example.test', salesPhone: '+31 612345678',
+    includeVat: false, totalUsers: 0, selectedModules: [], quoteLayout: 'assets-expansion',
+    result: { name: 'Basic', key: 'basic', implementationAfterAdjustment: 125 },
+    assetsExpansion: { lines: [miscellaneous], guidanceText: 'Aanpassing volgens de besproken wensen.', priceComparison: { currentMonthly: 605.45, newMonthly: 605.45, currentAnnual: 0, newAnnual: 0, source: 'contracts', currentPackageMonthly: 605.45, currentCustomerPortalMonthly: 0, currentSmartConnectMonthly: 0 } },
+  });
+  const { text } = await parsePdf(Buffer.from(await file.arrayBuffer()));
+  assert.match(file.name, /offerte-uitbreiding.pdf$/);
+  for (const value of ['Uitbreidingen', 'Huidige prijsopbouw', 'Prijsvergelijking', '605,45', 'Aanpassing volgens', 'Werkdagen', 'consultant@example.test', '612345678', 'De inhoud van dit bericht', 'Troublefree B.V.']) assert.ok(text.includes(value), value);
+  assert.doesNotMatch(text, /Layout: Diversen/);
 });

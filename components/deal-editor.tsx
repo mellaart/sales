@@ -40,7 +40,7 @@ import {
   Users,
 } from "lucide-react";
 import { createQuotePdfFile, exportQuotePdf } from "@/lib/pdf";
-import { isMiscellaneousOnly, getAssetExpansionTotals } from "@/lib/asset-expansions";
+import { getAssetExpansionTotals } from "@/lib/asset-expansions";
 import { exportCustomerIntakePdf } from "@/lib/customer-intake-pdf";
 import { splitCustomerContactName, type CustomerIntakeSummary } from "@/lib/customer-intake";
 import type { DealApprovalStatus, DealApprovalSummary } from "@/lib/deal-approval";
@@ -132,7 +132,8 @@ function normalizeInputs(
       deal.calculator_inputs?.quantities ?? toQuantities(deal.modules, modules),
       chauffeurExtraUsers,
     ),
-    quoteLayout: getInitialQuoteLayout(deal.calculator_inputs?.quoteLayout, deal.calculator_inputs?.assetsExpansion?.lines),
+    quoteLayout: getInitialQuoteLayout(deal.calculator_inputs?.quoteLayout, deal.calculator_inputs?.assetsExpansion?.lines, deal.calculator_inputs?.quoteLayoutManuallySelected),
+    quoteLayoutManuallySelected: deal.calculator_inputs?.quoteLayoutManuallySelected ?? false,
     assetsExpansion: deal.calculator_inputs?.assetsExpansion ?? null,
   };
 }
@@ -439,6 +440,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const [developmentHourlyRate, setDevelopmentHourlyRate] = useState(pricingConfig.developmentHourlyRate);
   const [quantities, setQuantities] = useState<Record<string, number>>(Object.fromEntries(modules.map((module) => [module.key, 0])));
   const [quoteLayout, setQuoteLayout] = useState<QuoteLayoutKey>("standard");
+  const [quoteLayoutManuallySelected, setQuoteLayoutManuallySelected] = useState(false);
   const [assetsExpansion, setAssetsExpansion] = useState<AssetExpansionSummary | null>(null);
 
   const currentSalesName = useMemo(() => getUserDisplayName(user, profile), [profile, user]);
@@ -536,6 +538,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       setDevelopmentHourlyRate(inputs.developmentHourlyRate ?? pricingConfig.developmentHourlyRate);
       setQuantities(inputs.quantities);
       setQuoteLayout(normalizeQuoteLayout(inputs.quoteLayout));
+      setQuoteLayoutManuallySelected(inputs.quoteLayoutManuallySelected ?? false);
       setAssetsExpansion(inputs.assetsExpansion ?? null);
       setStatus(result.warning ?? "");
 
@@ -657,7 +660,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const quotedUserCount = isAssetsExpansionDeal ? smartTradeExtraUsers : totalUsers;
   const expansionTotals = useMemo(() => getAssetExpansionTotals(assetsExpansion?.lines ?? []), [assetsExpansion]);
   const expansionPriceComparison = useMemo(() => {
-    if (isMiscellaneousOnly(assetsExpansion?.lines)) return null;
+    if (quoteLayout === "miscellaneous") return null;
     const comparison = assetsExpansion?.priceComparison;
     if (!comparison) return null;
 
@@ -671,7 +674,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       currentCustomerPortalMonthly: Number(comparison.currentCustomerPortalMonthly) || 0,
       currentSmartConnectMonthly: Number(comparison.currentSmartConnectMonthly) || 0,
     };
-  }, [assetsExpansion]);
+  }, [assetsExpansion, quoteLayout]);
   const selectedCustomerPortalOptions = useMemo(
     () => pricingConfig.customerPortalOptions.filter((option) => selectedCustomerPortalOptionKeys.includes(option.key)),
     [pricingConfig.customerPortalOptions, selectedCustomerPortalOptionKeys],
@@ -1314,6 +1317,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
             developmentHourlyRate,
             quantities: effectiveQuantities,
             quoteLayout,
+            quoteLayoutManuallySelected,
             assetsExpansion,
           },
         }
@@ -1368,6 +1372,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
         developmentHourlyRate,
         quantities: effectiveQuantities,
         quoteLayout,
+        quoteLayoutManuallySelected,
         assetsExpansion,
       },
     };
@@ -2578,7 +2583,10 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                         key={layout.key}
                         type="button"
                         className={`quote-layout-option ${active ? "active" : ""}`}
-                        onClick={() => setQuoteLayout(layout.key)}
+                        onClick={() => {
+                          setQuoteLayout(layout.key);
+                          setQuoteLayoutManuallySelected(true);
+                        }}
                       >
                         <strong>{layout.name}</strong>
                         <span>{layout.description}</span>

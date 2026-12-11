@@ -1,6 +1,6 @@
 import jsPDF from "jspdf";
 import { getWorldlineGuidanceBlocks } from "@/lib/worldline-quote";
-import { isMiscellaneousOnly, getAssetExpansionTotals, getAssetExpansionUnitAmount } from "@/lib/asset-expansions";
+import { getAssetExpansionTotals, getAssetExpansionUnitAmount } from "@/lib/asset-expansions";
 import { loadPdfImage, type PdfImageAsset } from "@/lib/pdf-image";
 import { DEFAULT_PRICE_CONFIG, getDefaultModuleWorkItems, type ExpansionWorkItemConfig, type ExpansionWorkItemKey } from "@/lib/price-config";
 import { euro } from "@/lib/pricing";
@@ -329,7 +329,7 @@ function addQuoteHeader(
       subjectTitle = prefix.replace(/[\s:|–—-]+$/, "") || "Offerte";
     }
   }
-  const titleLines = customerTitle && /^(uitbreidingen|diversen)$/i.test(subjectTitle)
+  const titleLines = input.quoteLayout === "miscellaneous" && customerTitle && /^(uitbreidingen|diversen)$/i.test(subjectTitle)
     ? [customerTitle]
     : customerTitle ? [subjectTitle, customerTitle] : [subjectTitle];
   const widestTitle = Math.max(...titleLines.map(line => doc.getTextWidth(line)));
@@ -868,7 +868,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
   const isCompactLayout = layout.key === "compact";
   const isAssetsExpansionLayout = isAssetQuoteLayout(layout.key);
   const expansionLines = input.assetsExpansion?.lines ?? [];
-  const miscellaneousOnly = layout.key === "miscellaneous" || isAssetsExpansionLayout && isMiscellaneousOnly(expansionLines);
+  const miscellaneousOnly = layout.key === "miscellaneous";
   const text = getOfferTextBlocks(input);
   const licenseRows = getLicenseRows(input);
   const supportRows = getSupportRows(input);

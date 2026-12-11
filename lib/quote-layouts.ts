@@ -42,7 +42,8 @@ export function isAssetQuoteLayout(value: unknown) {
   return value === "assets-expansion" || value === "miscellaneous";
 }
 
-export function getInitialQuoteLayout(value: unknown, lines: Array<{ group: string }> = []): QuoteLayoutKey {
+export function getInitialQuoteLayout(value: unknown, lines: Array<{ group: string }> = [], manuallySelected = false): QuoteLayoutKey {
+  if (manuallySelected) return normalizeQuoteLayout(value);
   if (lines.length > 0 && lines.every((line) => line.group === "Diversen")) return "miscellaneous";
   return normalizeQuoteLayout(value);
 }

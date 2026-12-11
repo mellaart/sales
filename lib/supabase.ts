@@ -89,6 +89,7 @@ export type DealCalculatorInputs = {
   travelCostTotal?: number;
   travelRegion?: number | null;
   quoteLayout?: QuoteLayoutKey;
+  quoteLayoutManuallySelected?: boolean;
   assetsExpansion?: AssetExpansionSummary | null;
 };
 

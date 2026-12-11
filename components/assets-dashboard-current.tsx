@@ -1237,7 +1237,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             administrationName: inspectionAdministration ? inspectionName || undefined : selectedAdministration || undefined,
             currentPackageName: selectedPackageName,
             targetPackageName: activeResult.name,
-            priceComparison: pinQuote || isMiscellaneousOnly(assetDealLines) ? undefined : {
+            priceComparison: pinQuote ? undefined : {
               source: relationCurrentPrices.source,
               currentMonthly: currentCompleteMonthly,
               newMonthly: newCompleteMonthly,

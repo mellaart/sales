@@ -83,9 +83,28 @@ select {
   margin: 0 auto;
 }
 
+/* Shared vertical layouts: keep form groups apart at every viewport size. */
+.stack-2,
+.stack-3,
 .stack-4 {
   display: grid;
-  gap: 24px;
+  min-width: 0;
+}
+
+.stack-2 { gap: 12px; }
+.stack-3 { gap: 18px; }
+.stack-4 { gap: 24px; }
+
+.grid-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.grid-two > * { min-width: 0; }
+
+@media (max-width: 640px) {
+  .grid-two { grid-template-columns: minmax(0, 1fr); }
 }
 
 .card {
@@ -109,6 +128,8 @@ select {
 }
 
 .ccv-page {
+  display: grid;
+  gap: 24px;
   width: min(760px, 100%);
 }
 
@@ -3554,6 +3575,41 @@ select optgroup {
   color: var(--muted);
 }
 
+/* Status boxes in normal-flow panels need space from adjacent controls. */
+:where(.panel, .section) > .save-status:not(:first-child) {
+  margin-top: 16px;
+}
+
+:where(.panel, .section) > .save-status + * {
+  margin-top: 16px;
+}
+
+.section > .input-wrap + .field-grid-2 {
+  margin-top: 16px;
+}
+
+.deal-detail-page,
+.deal-detail-page .grid-main,
+.deal-detail-page .deal-access-fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
+}
+
+.deal-detail-page > .kpi-grid {
+  margin-bottom: 0;
+}
+
+.implementation-detail-page > .card + .card {
+  margin-top: 24px;
+}
+
+.implementation-budget-table + .button-row,
+.customer-intake-sync-message + .summary-list {
+  margin-top: 16px;
+}
+
 .deal-access-fieldset {
   min-width: 0;
   margin: 0;
@@ -6438,7 +6494,13 @@ td {
 }
 
 .mailchimp-page {
+  grid-template-columns: minmax(0, 1fr);
   padding-bottom: 48px;
+}
+
+.mailchimp-page > *,
+.mailchimp-page .top-row > * {
+  min-width: 0;
 }
 
 .mailchimp-stat-grid {

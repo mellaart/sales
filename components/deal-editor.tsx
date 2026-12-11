@@ -2004,7 +2004,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
 
   return (
     <div className="page-shell">
-      <div className="container">
+      <div className="container deal-detail-page">
         <header className="brand-hero card">
           <div>
             <div className="brand-mark">Smart Trade</div>

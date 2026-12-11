@@ -2438,7 +2438,7 @@ export default function ImplementationEditor({ implementationId }: { implementat
 
   return (
     <div className="page-shell">
-      <div className="container">
+      <div className="container implementation-detail-page">
         <header className="brand-hero card implementation-detail-hero">
           <div>
             <div className="brand-mark">Implementatiedossier</div>

@@ -980,7 +980,7 @@ export default function PriceCalculator() {
               </label>
             </div>
 
-            <div className="button-row">
+            <div className="button-row quote-form-actions">
               <button type="button" className="primary-button" onClick={() => void handlePdfExport()} disabled={exportingPdf}>
                 <Download size={16} /> {exportingPdf ? "PDF maken..." : "Exporteer PDF"}
               </button>

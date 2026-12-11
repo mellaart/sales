@@ -879,7 +879,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
     if (!canEditDeal || manualApprovalBusy || acceptedAt) return;
     let reason = "";
     if (action === "without_approval" || !isProtectedAdminEmail(user?.email)) {
-      const answer = window.prompt(`${action === "without_approval" ? "Waarom ga je door zonder akkoord van de klant?" : "Waarom leg je het telefonische akkoord handmatig vast?"} De reden en de gebruikte knop worden samen met de deal naar Jesper gestuurd.`);
+      const answer = window.prompt(action === "without_approval" ? "Waarom ga je door zonder akkoord van de klant?" : "Waarom leg je het telefonische akkoord handmatig vast?");
       if (answer === null) return;
       reason = answer.trim();
       if (!reason || reason.length > 4000) { setStatus("Vul een reden in van maximaal 4000 tekens."); return; }

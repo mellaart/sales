@@ -753,7 +753,7 @@ function addSignature(doc: jsPDF, input: OfferTemplateInput, y: number, logoData
 
   y = ensurePage(doc, y, compact ? 24 : 88);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.3);
+  doc.setFontSize(10);
   doc.setTextColor(25, 40, 55);
   doc.text("Met vriendelijke groet,", 16, y);
   y += 7;
@@ -767,7 +767,7 @@ function addSignature(doc: jsPDF, input: OfferTemplateInput, y: number, logoData
   y += 5;
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.2);
+  doc.setFontSize(10);
   doc.setTextColor(25, 40, 55);
   doc.text(signature.title, 16, y);
   y += 8;

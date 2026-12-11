@@ -240,3 +240,6 @@ eenmalig. De consultant wordt apart vermeld.
 Een database-lock voorkomt gelijktijdige runs. De rapportage bewaart per kalenderweek
 en ontvanger of verzending is geslaagd; `--force` verstuurt beide mailtypen opnieuw.
 Test: `node --test tests/weekly-quote-report.test.cjs`.
+
+De kolom Module / titel offerte bevat de titel en alle opgeslagen offerteregels
+onder elkaar, met aantallen en omschrijvingen (ook uitbreidingen, diversen en ontwikkeling).

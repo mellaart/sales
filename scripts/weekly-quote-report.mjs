@@ -1,3 +1,5 @@
+import { quoteCell } from './weekly-quote-lines.mjs';
+
 const TIME_ZONE = 'Europe/Amsterdam';
 export const REPORT_RECIPIENTS = ['martijn@troublefree.nl', 'jesper@smarttrade.nl'];
 export const REPORT_QUERY = `
@@ -59,17 +61,17 @@ export function buildQuoteReport(deals, now = new Date()) {
   const approved = deals.filter(d=>d.is_approved);
   const forwarded = deals.filter(d=>d.is_forwarded);
   const open = deals.filter(d=>!d.archived_at);
-  const intro = `Nieuwe offertes en offertes die afgelopen week goedgekeurd zijn (${period}): ${fresh.length} nieuwe offertes en ${approved.length} goedgekeurde offertes; daarnaast ${forwarded.length} offertes die zonder klantakkoord zijn doorgezet. Hieronder staan per offerte de klant, module of titel, consultant, bedrag, datum en huidige status.`;
+  const intro = `Nieuwe offertes en offertes die afgelopen week goedgekeurd zijn (${period}): ${fresh.length} nieuwe offertes en ${approved.length} goedgekeurde offertes; daarnaast ${forwarded.length} offertes die zonder klantakkoord zijn doorgezet. Hieronder staan per offerte de klant, offertetitel en alle offerteregels, consultant, bedrag, datum en huidige status.`;
   const columns = ['Klant','Module / titel offerte','Consultant','Bedrag','Datum','Huidige status'];
   const section = (title, items, dateField) => {
     const rows = items.map(d=>[
-      d.customer_name || '-', d.quote_title || d.package_name || '-', d.consultant_name || '-',
+      d.customer_name || '-', quoteCell(d), d.consultant_name || '-',
       `${euro(d.monthly_total)} per maand; ${euro(d.implementation_total)} eenmalig${d.include_vat ? ' (incl. btw)' : ' (excl. btw)'}`,
       date(d[dateField]), quoteStatus(d, now),
     ]);
     return {
       text: `${title}\n${rows.length ? rows.map(row=>columns.map((col,i)=>`${col}: ${row[i]}`).join('\n')).join('\n\n') : 'Geen offertes in deze categorie.'}`,
-      html: `<h2>${html(title)}</h2>${rows.length ? `<table cellpadding="8" cellspacing="0" border="1" style="border-collapse:collapse;border-color:#dbe3ec"><thead><tr>${columns.map(c=>`<th align="left">${html(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(v=>`<td>${html(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p>Geen offertes in deze categorie.</p>'}`,
+      html: `<h2>${html(title)}</h2>${rows.length ? `<table cellpadding="8" cellspacing="0" border="1" style="border-collapse:collapse;border-color:#dbe3ec"><thead><tr>${columns.map(c=>`<th align="left">${html(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(v=>`<td style="vertical-align:top">${html(v).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p>Geen offertes in deze categorie.</p>'}`,
     };
   };
   const sections = [section('Nieuwe offertes (aanmaakdatum)',fresh,'created_at'),section('Afgelopen week goedgekeurde offertes (akkoorddatum)',approved,'accepted_at'),section('Afgelopen week zonder klantakkoord doorgezette offertes (doorzetdatum)',forwarded,'accepted_at'),section('Alle openstaande deals (aanmaakdatum)',open,'created_at')];

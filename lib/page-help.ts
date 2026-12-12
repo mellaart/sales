@@ -61,7 +61,7 @@ export const PAGE_HELP: PageHelp[] = [
           },
           {
             "title": "Vul de gebruikers in",
-            "text": "Stel extra gebruikers, chauffeursgebruikers en planningsapp-gebruikers in. Let op: extra gebruikers komen boven op de hoofdgebruiker."
+            "text": "Stel extra gebruikers, chauffeursgebruikers en planningsapp-gebruikers in. Heeft de klant in totaal 5 gebruikers nodig? Vul bij Aantal extra gebruikers 4 in. De hoofdgebruiker telt al mee."
           },
           {
             "title": "Selecteer de onderdelen",

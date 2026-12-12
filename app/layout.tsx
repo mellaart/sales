@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { AuthGuard } from "@/components/auth-guard";
 import { AuthProvider } from "@/components/auth-provider";
 import { AppShellHeader } from "@/components/app-shell";
+import { PageHelpLayout } from "@/components/page-help";
 import { PricingProvider } from "@/components/pricing-provider";
 
 export const metadata: Metadata = {
@@ -28,8 +29,9 @@ export default function RootLayout({
         <AuthProvider>
           <PricingProvider>
             <AuthGuard>
-              <AppShellHeader />
-              {children}
+              <PageHelpLayout header={<AppShellHeader />}>
+                {children}
+              </PageHelpLayout>
             </AuthGuard>
           </PricingProvider>
         </AuthProvider>

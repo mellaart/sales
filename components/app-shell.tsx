@@ -13,6 +13,7 @@ import {
   type RoleTabAccessMap,
 } from "@/lib/role-tabs";
 import { useAuth } from "@/components/auth-provider";
+import { PageHelpButton } from "@/components/page-help";
 
 const ADMIN_MENU_TAB_KEYS = ["postcode", "testen", "worldlineMcc", "workActivities", "mailchimp", "log"] as const;
 const ADMIN_MENU_TAB_KEY_SET = new Set<string>(ADMIN_MENU_TAB_KEYS);
@@ -370,6 +371,7 @@ export function AppShellHeader() {
         </nav>
 
         <div className="app-nav-account">
+          <PageHelpButton />
           <div className="appearance-menu" ref={appearanceMenuRef}>
             <button
               type="button"

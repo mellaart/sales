@@ -8789,3 +8789,74 @@ html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-
   align-items: center;
   gap: 8px;
 }
+
+/* Contextual help shares the screen with the existing, mounted workspace. */
+.page-help-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.page-help-layout-open { grid-template-columns: minmax(0, 1fr) clamp(350px, 30vw, 460px); }
+.page-help-workspace { min-width: 0; }
+.page-help-layout-open .page-help-workspace { container: help-workspace / inline-size; }
+.page-help-panel {
+  position: sticky;
+  top: var(--app-header-height);
+  height: calc(100dvh - var(--app-header-height));
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--surface-menu);
+  color: var(--text);
+}
+.page-help-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 24px; border-bottom: 1px solid var(--line); }
+.page-help-heading h2 { margin: 8px 0 0; font-size: 23px; line-height: 1.25; overflow-wrap: anywhere; }
+.page-help-heading h2:focus-visible { outline: 2px solid var(--primary-light); outline-offset: 5px; }
+.page-help-heading button { flex-shrink: 0; }
+.page-help-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 24px; scrollbar-gutter: stable; }
+.page-help-intro { margin: 0 0 28px; color: var(--text-soft); font-size: 14px; line-height: 1.7; }
+.page-help-section + .page-help-section { padding-top: 24px; border-top: 1px solid var(--line); }
+.page-help-section h3 { margin: 0 0 20px; font-size: 16px; line-height: 1.4; }
+.page-help-steps { display: grid; gap: 23px; margin: 0; padding: 0; list-style: none; }
+.page-help-steps li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; }
+.page-help-step-number { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 12px; font-weight: 750; }
+.page-help-steps h4 { margin: 2px 0 7px; font-size: 14px; line-height: 1.45; }
+.page-help-steps p { margin: 0; color: var(--text-soft); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.page-help-check { margin: 24px 0 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-subtle); color: var(--text-soft); font-size: 13px; line-height: 1.7; }
+.page-help-check strong { display: block; color: var(--text); margin-bottom: 5px; }
+.page-help-tip { margin: 16px 0 24px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.page-help-account { margin: 28px 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.page-help-account summary { cursor: pointer; font-size: 14px; font-weight: 650; line-height: 1.6; }
+.page-help-account[open] summary { margin-bottom: 24px; }
+@container help-workspace (max-width: 1180px) {
+  .calculator-workspace, .calculator-layout, .proposal-grid { grid-template-columns: minmax(0, 1fr); }
+  .page-shell { padding: 22px; }
+  .brand-hero, .top-row { flex-wrap: wrap; }
+  .brand-hero > *, .top-row > * { min-width: 0; }
+  .implementation-controls, .implementation-filter-grid, .implementation-appointment-create, .implementation-appointment-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .work-task-item { grid-template-columns: 30px minmax(0, 1fr) 116px; }
+  .work-task-items-heading { display: none; }
+  .work-task-item > input { grid-column: 2 / -1; }
+  .work-task-item > select { grid-column: 2; }
+  .work-task-item > .work-budget-fields { grid-column: 2 / -1; grid-row: 3; }
+  .work-task-item-actions { grid-column: 3; grid-row: 2; }
+}
+@container help-workspace (max-width: 800px) {
+  .brand-hero, .top-row { flex-direction: column; align-items: flex-start; }
+  .deals-stat-grid, .stats-grid, .dashboard-action-grid, .implementation-data-grid, .implementation-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field-grid-2, .quote-layout-grid, .quote-outlook-controls, .travel-cost-layout, .implementation-controls, .implementation-filter-grid { grid-template-columns: minmax(0, 1fr); }
+  .deal-fulfillment-fields { grid-template-columns: minmax(0, 1fr); }
+  .panel { padding: 20px; }
+}
+@media (max-width: 980px) {
+  .app-nav-account .page-help-trigger { position: absolute; top: 0; right: 46px; }
+  .app-nav-brand { padding-right: 92px; }
+}
+@media (max-width: 900px) {
+  .page-help-layout-open { grid-template-columns: minmax(0, 1fr); }
+  .page-help-panel { grid-row: 1; position: static; height: auto; max-height: 55dvh; border-left: 0; border-bottom: 1px solid var(--line); }
+  .page-help-heading { padding: 16px 20px; }
+  .page-help-scroll { padding: 20px; }
+}
+@media print {
+  .page-help-panel, .page-help-trigger { display: none; }
+  .page-help-layout-open { grid-template-columns: minmax(0, 1fr); }
+  .page-help-layout-open .page-help-workspace { container-type: normal; }
+}

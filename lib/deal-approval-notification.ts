@@ -2,14 +2,60 @@ import { isProtectedAdminEmail } from "@/lib/protected-admin";
 import { query } from "@/lib/local-db";
 import { sendWithSendmail } from "@/lib/customer-intake-notification";
 
-type Notification = { method?: string; buttonLabel?: string; reason?: string; quoteTitle?: string; dealId: string; customerName: string; acceptedAt: string; name: string; email: string };
+type QuoteDetails = { packageName?: string | null; totalUsers?: number | null; monthlyTotal?: number | null; implementationTotal?: number | null; modules?: unknown; calculatorInputs?: unknown };
+
+type Notification = { quoteDetails?: QuoteDetails; method?: string; buttonLabel?: string; reason?: string; quoteTitle?: string; dealId: string; customerName: string; acceptedAt: string; name: string; email: string };
+
+function quoteDetailText(details: QuoteDetails | undefined): string[] {
+  if (!details) return [];
+  const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const rows = (value: unknown) => Array.isArray(value) ? value.map(object) : [];
+  const number = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0;
+  const money = (value: unknown) => new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(number(value));
+  const inputs = object(details.calculatorInputs);
+  const expansion = object(inputs.assetsExpansion);
+  const lines = rows(expansion.lines);
+  const text = ["", "Offerteregels (bedragen excl. btw):"];
+  if (expansion.administrationName) text.push(`Administratie: ${expansion.administrationName}`);
+  if (lines.length) {
+    for (const line of lines) {
+      const period = line.cadence === "monthly" ? "per maand" : line.cadence === "annual" ? "per jaar" : "eenmalig";
+      text.push(`- ${number(line.quantity)}x ${line.label || line.group || "Offerteregel"}: ${money(line.amount)} ${period} (regeltotaal)`);
+    }
+  } else {
+    text.push(`Pakket: ${details.packageName || "Onbekend"} | ${number(details.totalUsers)} gebruikers`);
+    for (const item of rows(details.modules)) text.push(`- ${number(item.qty)}x ${item.name}: ${money(item.total)} per maand (modulebedrag vóór eventuele pakketinclusie)`);
+    for (const option of rows(inputs.customerPortalOptions)) text.push(`- 1x ${option.name}: ${money(option.monthlyPrice)} per maand`);
+    if (number(inputs.extraAdministrations)) text.push(`- ${number(inputs.extraAdministrations)}x Extra administratie`);
+    if (number(inputs.smartConnectConnections)) text.push(`- ${number(inputs.smartConnectConnections)}x Smart Connect koppeling`);
+    if (number(inputs.chauffeurExtraUsers)) text.push(`- ${number(inputs.chauffeurExtraUsers)}x Chauffeursgebruiker (onderdeel van het gebruikersaantal)`);
+    if (number(inputs.planningAppUsers)) text.push(`- ${number(inputs.planningAppUsers)}x Planningapp gebruiker`);
+    if (inputs.includeSupport !== false) text.push("- Supportcontract");
+    const implementation = number(details.implementationTotal) - (inputs.includeTravelCosts ? number(inputs.travelCostTotal) : 0);
+    if (implementation) text.push(`- Implementatie en setup: ${money(implementation)} eenmalig`);
+  }
+  if (inputs.includeTravelCosts && number(inputs.travelCostTotal)) text.push(`- Reiskosten: ${money(inputs.travelCostTotal)} eenmalig`);
+  let developmentTotal = 0;
+  const rate = Math.max(0, number(inputs.developmentHourlyRate) || 135);
+  for (const line of rows(inputs.developmentLines)) {
+    const hours = Math.max(0, number(line.hours));
+    if (!hours) continue;
+    developmentTotal += hours * rate;
+    text.push(`- ${hours.toLocaleString("nl-NL")} uur ${String(line.description || "Ontwikkelwerk").trim() || "Ontwikkelwerk"}: ${money(hours * rate)} eenmalig`);
+  }
+  text.push("", `Totaal per maand: ${money(details.monthlyTotal)}`);
+  const annual = lines.filter(line => line.cadence === "annual").reduce((sum, line) => sum + number(line.amount), 0);
+  if (annual) text.push(`Totaal per jaar: ${money(annual)}`);
+  text.push(`Totaal eenmalig: ${money(number(details.implementationTotal) + developmentTotal)}`);
+  return text;
+}
 
 export function approvalNotificationMessage(input: Notification, recipient: string, sender: string) {
   const url = new URL(`/deals/${encodeURIComponent(input.dealId)}`, process.env.SALES_PUBLIC_URL || "https://sales.troublefree.nl").toString();
   const date = new Intl.DateTimeFormat("nl-NL", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Amsterdam" }).format(new Date(input.acceptedAt));
   const override = input.method === "telephone_override" || input.method === "without_approval";
   const manual = override || input.method === "telephone";
-  const content = [override ? "Doorgaan zonder akkoord van de klant" : input.method === "telephone" ? "Telefonisch akkoord vastgelegd" : "Klant akkoord met offerte", "", `Klant: ${input.customerName || "Onbekende klant"}`, `Naam: ${input.name}`, `E-mailadres: ${input.email}`, `Vastgelegd op: ${date}`, ...(manual ? [`Gebruikte knop: ${input.buttonLabel || (input.method === "without_approval" ? "Zonder akkoord doorzetten" : "Telefonisch akkoord vastleggen")}`, `Offerte: ${input.quoteTitle || ""}`, "", `Reden: ${input.reason || ""}`] : []), "", `Bekijk de deal: ${url}`].join("\n");
+  const content = [override ? "Doorgaan zonder akkoord van de klant" : input.method === "telephone" ? "Telefonisch akkoord vastgelegd" : "Klant akkoord met offerte", "", `Klant: ${input.customerName || "Onbekende klant"}`, `Naam: ${input.name}`, `E-mailadres: ${input.email}`, `Vastgelegd op: ${date}`, ...(manual ? [`Gebruikte knop: ${input.buttonLabel || (input.method === "without_approval" ? "Zonder akkoord doorzetten" : "Telefonisch akkoord vastleggen")}`, `Offerte: ${input.quoteTitle || ""}`, ...quoteDetailText(input.quoteDetails), "", `Reden: ${input.reason || ""}`] : []), "", `Bekijk de deal: ${url}`].join("\n");
   return [
     `From: Smart Trade Sales <${sender}>`, `To: ${recipient}`,
     `Subject: =?UTF-8?B?${Buffer.from(`${override ? "Zonder klantakkoord" : "Offerte akkoord"} - ${input.customerName || "klant"}`).toString("base64")}?=`,

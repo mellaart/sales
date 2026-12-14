@@ -53,6 +53,9 @@ test('telephone approval records matching deal and approval, preserves recorder 
  await db.exec("update deals set accepted_at=null where id='deal'; update deal_approvals set token_version=token_version+1 where deal_id='deal'");
  await mod.exports.recordTelephoneDealApproval('deal',{...actor,user:{id:'user',email:'consultant@test.nl'}},'Spoedlevering','without_approval');
  const bypassMail=(await db.query("select payload from app_settings where payload->>'method'='without_approval' and key like 'deal-approval-notification:%'")).rows[0].payload;
+ assert.equal(bypassMail.quoteDetails.calculatorInputs.assetsExpansion.lines[0].label,'Smart Trade Basic Extra gebruiker');
+ await db.exec("update deals set calculator_inputs='{}'::jsonb where id='deal'");
+ assert.equal((await db.query("select payload from app_settings where payload->>'method'='without_approval' and key like 'deal-approval-notification:%'")).rows[0].payload.quoteDetails.calculatorInputs.assetsExpansion.lines[0].quantity,2);
  assert.equal(bypassMail.buttonLabel,'Zonder akkoord doorzetten');assert.equal(bypassMail.reason,'Spoedlevering');
  const existing=(await db.query('select * from deal_approvals')).rows;assert.equal(existing.length,1);assert.equal(existing[0].status,'accepted');assert.equal(existing[0].snapshot_hash,'snapshot');
  }finally{await db.close();}

@@ -99,3 +99,23 @@ test('queued manual notifications for Erik are suppressed for both buttons and l
   assert.ok((await db.query('select payload from app_settings')).rows.every(row=>row.payload.status==='suppressed'));
  } finally {await db.close();}
 });
+
+
+test('manual mail includes every saved quote line with quantities, billing periods and extras', () => {
+ const {approvalNotificationMessage}=load('lib/deal-approval-notification.ts',{'@/lib/local-db':{},'@/lib/customer-intake-notification':{}});
+ for (const method of ['telephone','without_approval']) {
+  const message=approvalNotificationMessage({method,dealId:'deal',customerName:'Klant',acceptedAt:'2026-12-14T09:00:00Z',name:'Medewerker',email:'test@example.test',quoteDetails:{monthlyTotal:30,implementationTotal:150,calculatorInputs:{assetsExpansion:{administrationName:'Vestiging Noord',lines:[{label:'Extra gebruiker',quantity:2,amount:30,cadence:'monthly'},{label:'Servicekosten',quantity:1,amount:120,cadence:'annual'},{label:'Installatie & uitleg',quantity:1,amount:100,cadence:'once'},{label:'Gratis accessoire',quantity:1,amount:0,cadence:'once'}]},includeTravelCosts:true,travelCostTotal:50,developmentHourlyRate:135,developmentLines:[{description:'Koppeling op maat',hours:1.5},{description:'Niet geoffreerd',hours:0}]}}},'Jesper@smarttrade.nl','sender@example.test');
+  const body=Buffer.from(message.split('\r\n\r\n')[1].replace(/\s/g,''),'base64').toString().replace(/\u00a0/g,' ');
+  assert.match(body,/Administratie: Vestiging Noord/);
+  assert.match(body,/2x Extra gebruiker: € 30,00 per maand/);
+  assert.match(body,/1x Servicekosten: € 120,00 per jaar/);
+  assert.match(body,/1x Installatie & uitleg: € 100,00 eenmalig/);
+  assert.match(body,/1x Gratis accessoire: € 0,00 eenmalig/);
+  assert.match(body,/Reiskosten: € 50,00 eenmalig/);
+  assert.match(body,/1,5 uur Koppeling op maat: € 202,50 eenmalig/);
+  assert.doesNotMatch(body,/Niet geoffreerd/);
+  assert.match(body,/Totaal per maand: € 30,00/);
+  assert.match(body,/Totaal per jaar: € 120,00/);
+  assert.match(body,/Totaal eenmalig: € 352,50/);
+ }
+});

@@ -706,7 +706,7 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
       notificationKey = `deal-approval-notification:telephone:${approval.id}:${approval.token_version}`;
       await client.query(
         "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
-        [notificationKey, JSON.stringify({status:"pending",method:action,buttonLabel,dealId,customerName:deal.customer_name,quoteTitle:deal.quote_title,acceptedAt:approval.accepted_at,name:recorder,email:actor.user.email,reason})],
+        [notificationKey, JSON.stringify({status:"pending",method:action,buttonLabel,dealId,customerName:deal.customer_name,quoteTitle:deal.quote_title,quoteDetails:{packageName:deal.package_name,totalUsers:deal.total_users,monthlyTotal:deal.monthly_total,implementationTotal:deal.implementation_total,modules:deal.modules,calculatorInputs:deal.calculator_inputs},acceptedAt:approval.accepted_at,name:recorder,email:actor.user.email,reason})],
       );
     }
     await client.query(

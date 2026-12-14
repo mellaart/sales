@@ -6,6 +6,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   app_settings: "Instellingen",
 };
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  archive: "Gearchiveerd", restore: "Teruggezet uit archief",
   telephone_approval: "Telefonisch akkoord vastgelegd", insert: "Aangemaakt", update: "Gewijzigd", delete: "Verwijderd", login: "Ingelogd", session_end: "Sessie beëindigd",
 };
 export const AUDIT_FIELD_LABELS: Record<string, string> = {

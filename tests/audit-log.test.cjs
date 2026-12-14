@@ -114,6 +114,25 @@ test('the application DB transport commits mutations and their audit records tog
   let entries=(await db.query('select * from audit_log order by id')).rows;assert.equal(entries.at(-1).actor_id,user);assert.equal(entries.at(-1).changes.job_title.after,'Sales');assert.equal(releases,1);
   await assert.rejects(transport.queryWithoutSchema('update profiles set nonexistent_column=$2 where id=$1',[other,'bad']));
   assert.equal(releases,2);assert.equal((await db.query('select * from audit_log')).rows.length,entries.length);
+  const deal=(await transport.queryWithoutSchema('insert into deals(user_id,customer_name) values ($1,$2) returning id',[other,'Archived Customer'])).rows[0];
+  await transport.queryWithoutSchema('update deals set archived_at=now() where id=$1',[deal.id]);
+  const archived=buildAuditLogQuery(new URLSearchParams({entity:'deals',action:'archive'}));
+  let actions=(await db.query(archived.sql,archived.values)).rows;
+  assert.equal(actions.length,1);assert.equal(actions[0].actor_email,'one@example.test');assert.equal(actions[0].actor_name,'User One');assert.equal(actions[0].entity_label,'Archived Customer');
+  assert.equal(actions[0].changes.archived_at.before,null);assert.ok(actions[0].changes.archived_at.after);
+  await transport.queryWithoutSchema('update deals set archived_at=archived_at where id=$1',[deal.id]);
+  assert.equal((await db.query(archived.sql,archived.values)).rows.length,1);
+  await transport.queryWithoutSchema('update deals set quote_title=$2 where id=$1',[deal.id,'Updated while archived']);
+  assert.equal((await db.query('select action from audit_log order by id desc limit 1')).rows[0].action,'update');
+  await transport.queryWithoutSchema('update deals set archived_at=null where id=$1',[deal.id]);
+  assert.equal((await db.query('select action from audit_log order by id desc limit 1')).rows[0].action,'restore');
+  await assert.rejects(transport.queryWithoutSchema('update deals set archived_at=now(),nonexistent_column=$2 where id=$1',[deal.id,'bad']));
+  assert.equal((await db.query(archived.sql,archived.values)).rows.length,1);
+  await transport.queryWithoutSchema('delete from deals where id=$1',[deal.id]);
+  assert.equal((await db.query('select * from deals where id=$1',[deal.id])).rows.length,0);
+  actions=(await db.query('select * from audit_log where entity_id=$1 order by id',[deal.id])).rows;
+  assert.deepEqual(actions.map(row=>row.action),['insert','archive','update','restore','delete']);
+  assert.ok(actions.every(row=>row.actor_id===user && row.entity_label==='Archived Customer'));
   await db.query('update profiles set job_title=$2 where id=$1',[other,'Background']);
   entries=(await db.query('select * from audit_log order by id')).rows;assert.equal(entries.at(-1).actor_name,'Systeem');
  } finally {await db.close();}

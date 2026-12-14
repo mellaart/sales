@@ -51,6 +51,13 @@ begin
       end if;
     end loop;
     if TG_OP = 'UPDATE' and cardinality(fields) = 0 then return NEW; end if;
+    if TG_TABLE_NAME = 'deals' and TG_OP = 'UPDATE' then
+      if old_data->>'archived_at' is null and new_data->>'archived_at' is not null then
+        event_action := 'archive';
+      elsif old_data->>'archived_at' is not null and new_data->>'archived_at' is null then
+        event_action := 'restore';
+      end if;
+    end if;
   end if;
   insert into public.audit_log(actor_id,actor_name,actor_email,action,entity_type,entity_id,entity_label,changed_fields,changes)
   values (nullif(actor->>'id','')::uuid,coalesce(actor->>'name','Systeem'),actor->>'email',event_action,TG_TABLE_NAME,coalesce(record_id,''),coalesce(record_label,record_id,''),fields,details);

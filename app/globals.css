@@ -8743,6 +8743,11 @@ html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-
   margin-top: 20px;
 }
 
+.deal-approval-actions > form {
+  justify-self: stretch;
+  min-width: 0;
+}
+
 .deal-approval-fields {
   display: grid;
   gap: 12px;

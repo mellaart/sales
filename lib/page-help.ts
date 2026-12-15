@@ -159,8 +159,8 @@ export const PAGE_HELP: PageHelp[] = [
             "text": "Bekijk Akkoord klant en klik zo nodig op Status vernieuwen. Bij een verlopen link of gewijzigde offerte verstuur je een nieuwe versie."
           },
           {
-            "title": "Leg een ander akkoord vast",
-            "text": "Gebruik Telefonisch akkoord vastleggen alleen wanneer dat akkoord werkelijk is ontvangen. Zonder akkoord doorzetten slaat de akkoordstap bewust over."
+            "title": "Verwerk het akkoord handmatig",
+            "text": "Klik op Handmatig akkoord vastleggen. Kies Telefonisch akkoord ontvangen of Zonder akkoord doorzetten, vul de reden in en klik op Opslaan."
           },
           {
             "title": "Start het vervolg",

@@ -8737,11 +8737,22 @@ html:is([data-app-theme="customer"], [data-app-theme="corporate-modern"], [data-
 }
 
 .deal-approval-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  justify-items: start;
   gap: 12px;
   margin-top: 20px;
 }
+
+.deal-approval-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.deal-approval-fields > button { justify-self: start; }
 
 .deal-upselling-ticket { display: grid; gap: 12px; margin-block: 24px; }
 .deal-upselling-ticket h2, .deal-upselling-ticket h3, .deal-upselling-ticket p { margin: 0; }

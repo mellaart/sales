@@ -671,7 +671,8 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
   if (action !== "telephone" && action !== "without_approval") throw new Error("Ongeldige akkoordactie.");
   const exempt = action === "telephone" && isProtectedAdminEmail(actor.user.email);
   const reason = suppliedReason.trim() || (exempt ? "Klant heeft telefonisch akkoord gegeven." : "");
-  const buttonLabel = action === "telephone" ? "Telefonisch akkoord vastleggen" : "Zonder akkoord doorzetten";
+  const buttonLabel = "Handmatig akkoord vastleggen";
+  const actionLabel = action === "telephone" ? "Telefonisch akkoord ontvangen" : "Zonder akkoord doorzetten";
   if (!exempt && (!reason || reason.length > 4000)) throw new Error("Een reden is verplicht (maximaal 4000 tekens).");
   let notificationKey: string | null = null;
   const accepted = await withTransaction(async client => {
@@ -713,7 +714,7 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
       `insert into public.audit_log(actor_id,actor_name,actor_email,action,entity_type,entity_id,entity_label,changed_fields,changes)
        values ($1,$2,$3,'telephone_approval','deals',$4,$5,$6,$7::jsonb)`,
       [actor.user.id,recorder,actor.user.email,dealId,deal.customer_name || deal.quote_title || dealId,
-        ["telephone_approval_reason", "approval_button"], JSON.stringify({telephone_approval_reason:{before:null,after:reason},approval_button:{before:null,after:buttonLabel}})],
+        ["telephone_approval_reason", "approval_button", "approval_method"], JSON.stringify({telephone_approval_reason:{before:null,after:reason},approval_button:{before:null,after:buttonLabel},approval_method:{before:null,after:actionLabel}})],
     );
     await queueLicenseIncrease(client, deal);
     return updated.rows[0];

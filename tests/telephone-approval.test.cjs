@@ -44,7 +44,8 @@ test('telephone approval records matching deal and approval, preserves recorder 
  assert.equal(notification.length,1); assert.equal(notification[0].payload.reason,'Klant bevestigt morgen');
  const event=(await db.query("select * from audit_log where actor_email='consultant@test.nl'")).rows[0];
  assert.equal(event.changes.telephone_approval_reason.after,'Klant bevestigt morgen');
- assert.equal(notification[0].payload.buttonLabel,'Telefonisch akkoord vastleggen');
+ assert.equal(notification[0].payload.buttonLabel,'Handmatig akkoord vastleggen');
+ assert.equal(event.changes.approval_method.after,'Telefonisch akkoord ontvangen');
  await db.exec("update deals set accepted_at=null where id='deal'; update deal_approvals set token_version=token_version+1 where deal_id='deal'");
  await assert.rejects(()=>mod.exports.recordTelephoneDealApproval('deal',actor,'','without_approval'),/reden/);
  const bypass=await mod.exports.recordTelephoneDealApproval('deal',actor,'Spoedlevering','without_approval');
@@ -56,22 +57,26 @@ test('telephone approval records matching deal and approval, preserves recorder 
  assert.equal(bypassMail.quoteDetails.calculatorInputs.assetsExpansion.lines[0].label,'Smart Trade Basic Extra gebruiker');
  await db.exec("update deals set calculator_inputs='{}'::jsonb where id='deal'");
  assert.equal((await db.query("select payload from app_settings where payload->>'method'='without_approval' and key like 'deal-approval-notification:%'")).rows[0].payload.quoteDetails.calculatorInputs.assetsExpansion.lines[0].quantity,2);
- assert.equal(bypassMail.buttonLabel,'Zonder akkoord doorzetten');assert.equal(bypassMail.reason,'Spoedlevering');
+ assert.equal(bypassMail.buttonLabel,'Handmatig akkoord vastleggen');assert.equal(bypassMail.reason,'Spoedlevering');
+ const bypassEvent=(await db.query("select * from audit_log where changes->'approval_method'->>'after'='Zonder akkoord doorzetten' and actor_email='consultant@test.nl'")).rows[0];
+ assert.equal(bypassEvent.changes.approval_button.after,'Handmatig akkoord vastleggen');
  const existing=(await db.query('select * from deal_approvals')).rows;assert.equal(existing.length,1);assert.equal(existing[0].status,'accepted');assert.equal(existing[0].snapshot_hash,'snapshot');
  }finally{await db.close();}
 });
 
-test('protected admin can enter a reason using either approval button',async()=>{
+test('manual approval submits the selected action and trimmed reason',async()=>{
  const source=fs.readFileSync('components/deal-editor.tsx','utf8');
  const start=source.indexOf('  async function handleTelephoneApproval(');
  const end=source.indexOf('  async function handleManualCustomerApproval(',start);
  const code=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  for(const action of ['telephone','without_approval']) {
-  let prompts=0;let submitted;
+  let confirmations=0;let submitted;let error;
   const noop=()=>{};
-  const handler=new Function('canEditDeal','manualApprovalBusy','acceptedAt','window','isProtectedAdminEmail','user','customerName','dealId','fetch','setStatus','setManualApprovalBusy','setAcceptedAt','setAcceptedByName','setAcceptedByEmail','setApprovalStatus','refreshDealAssets',code+';return handleTelephoneApproval;')(
-   true,false,null,{prompt:()=>{prompts++;return ' Mijn reden ';},confirm:()=>true},()=>true,{email:'owner@test.nl'},'Klant','deal',async(url,options)=>{submitted=JSON.parse(options.body);return {ok:true,json:async()=>({deal:{accepted_at:'now'}})};},noop,noop,noop,noop,noop,noop,noop);
-  await handler(action);
-  assert.equal(prompts,1);assert.equal(submitted.reason,'Mijn reden');assert.equal(submitted.action,action);
+  const handler=new Function('canEditDeal','manualApprovalBusy','acceptedAt','window','isProtectedAdminEmail','user','customerName','dealId','fetch','setStatus','setManualApprovalBusy','setAcceptedAt','setAcceptedByName','setAcceptedByEmail','setApprovalStatus','refreshDealAssets','setManualApprovalError','setManualApprovalOpen',code+';return handleTelephoneApproval;')(
+   true,false,null,{confirm:()=>{confirmations++;return true;}},()=>true,{email:'owner@test.nl'},'Klant','deal',async(url,options)=>{submitted=JSON.parse(options.body);return {ok:true,json:async()=>({deal:{accepted_at:'now'}})};},noop,noop,noop,noop,noop,noop,noop,message=>{error=message;},noop);
+  await handler(action,'   ');
+  assert.match(error,/Vul een reden in/);assert.equal(submitted,undefined);
+  await handler(action,' Mijn reden ');
+  assert.equal(confirmations,action==='telephone'?1:0);assert.equal(submitted.reason,'Mijn reden');assert.equal(submitted.action,action);
  }
 });

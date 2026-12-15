@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { processApprovedDeals } from "@/lib/approved-deal-fulfillment";
 import {
   acceptPublicDealApproval,
   recoverAcceptedDealApproval,
@@ -76,6 +77,7 @@ export async function POST(
       tokenVersion,
       { name, email },
     );
+    after(() => processApprovedDeals({ approvalId }).catch(error => console.error("Akkoordverwerking blijft in de wachtrij:", error)));
     return jsonResponse({ approval });
   } catch (error) {
     return jsonResponse(

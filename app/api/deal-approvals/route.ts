@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireLocalUser } from "@/lib/local-auth";
+import { getDealFulfillmentStatus } from "@/lib/deal-fulfillment-queue";
 import {
   getDealApprovalForActor,
   markDealApprovalDrafted,
@@ -33,7 +34,8 @@ export async function GET(request: Request) {
       profile: verified.profile,
     });
     if ("error" in result) return jsonResponse({ error: result.error }, 403);
-    return jsonResponse({ approval: result.approval });
+    const fulfillment = result.approval?.status === "accepted" ? await getDealFulfillmentStatus(dealId) : null;
+    return jsonResponse({ approval: result.approval, fulfillment });
   } catch (error) {
     return jsonResponse(
       { error: error instanceof Error ? error.message : "Akkoordstatus laden mislukt." },

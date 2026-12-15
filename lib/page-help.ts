@@ -164,7 +164,7 @@ export const PAGE_HELP: PageHelp[] = [
           },
           {
             "title": "Start het vervolg",
-            "text": "Gebruik bij een nieuwe klant Nieuwe klant - start implementatie. Werk daarna het klantformulier en de benodigde implementatiegegevens af."
+            "text": "Na akkoord maakt Sales de verkooporder en het implementatieticket automatisch aan. Bij een nieuwe klant gebruik je Nieuwe klant - start implementatie en koppel je de klantrelatie via het klantformulier."
           },
           {
             "title": "Rond het dossier af",

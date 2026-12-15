@@ -31,6 +31,10 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
         },
       },
     };
+    const ticketModule = { exports: {} };
+    const ticketCode = ts.transpileModule(fs.readFileSync('lib/implementation-ticket-creation.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+    new Function('module', 'exports', 'require', ticketCode)(ticketModule, ticketModule.exports, name => dependencies[name]);
+    dependencies['@/lib/implementation-ticket-creation'] = ticketModule.exports;
     const code = ts.transpileModule(fs.readFileSync('app/api/deals/[dealId]/ticket/route.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     const module = { exports: {} };
     new Function('module', 'exports', 'require', code)(module, module.exports, name => { assert.ok(name in dependencies, name); return dependencies[name]; });

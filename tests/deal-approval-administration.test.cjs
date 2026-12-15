@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const ts = require('typescript');
 const crypto = require('node:crypto');
 const source = fs.readFileSync('lib/deal-approval-server.ts', 'utf8');
-const fragment = source.slice(source.indexOf('function asText'), source.indexOf('function canManageDeal'));
+const fragment = source.slice(source.indexOf('function asText'), source.indexOf('function canManageDeal')).replace('export function', 'function');
 const code = ts.transpileModule(fragment, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 const api = new Function('createHash', 'normalizeDevelopmentLines', 'getDevelopmentHours', 'getDevelopmentTotal', 'DEFAULT_DEVELOPMENT_HOURLY_RATE', `${code}; return {quoteSnapshotFromDeal, normalizeQuoteSnapshot, snapshotHashFromDeal, canonicalValue};`)(crypto.createHash, () => [], () => 0, () => 0, 100);
 const deal = { customer_name: 'Buitenhart B.V.', package_name: 'Uitbreiding', calculator_inputs: { assetsExpansion: { administrationName: ' buitenhart_2 ' } } };

@@ -19,9 +19,12 @@ export async function createImplementationOrderBatch(
   const orders: CreatedModuleOrder[] = [];
   const snapshot = (status: string) => JSON.stringify({
     status, orders, orderId: orders.map(order => order.orderId).join(", ") || null,
+    relationId: payloads[0].debtor,
     requestedOrders: payloads.map(({ reference, lines }) => ({ reference, lines })), createdBy: actorId,
     attemptedAt: new Date().toISOString(),
   });
+  const url = `${getSmartTradePullConfig("live").baseUrl.replace(/\/+$/, "")}/orders`;
+  const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });
   const claim = await query(
     "insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing returning key",
     [key, snapshot("pending")],
@@ -30,9 +33,7 @@ export async function createImplementationOrderBatch(
   try {
     for (const payload of payloads) {
       const response = await fetchWithSmartTradeTimeout(
-        `${getSmartTradePullConfig("live").baseUrl.replace(/\/+$/, "")}/orders`,
-        getSmartTradePullHeaders("live", { "content-type": "application/json" }),
-        "live", { method: "POST", body: JSON.stringify(payload) },
+        url, headers, "live", { method: "POST", body: JSON.stringify(payload) },
       );
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(`Smart Trade gaf status ${response.status} voor ${payload.reference}.`);

@@ -18,6 +18,7 @@ import {
 } from "@/lib/development-lines";
 
 import { deliverPendingApprovalNotifications } from "@/lib/deal-approval-notification";
+import { queueDealFulfillment } from "@/lib/deal-fulfillment-queue";
 
 const DEAL_APPROVAL_TTL_DAYS = 30;
 
@@ -201,7 +202,7 @@ function canonicalValue(value: unknown): unknown {
   return value;
 }
 
-function snapshotHashFromDeal(deal: DealRow) {
+export function snapshotHashFromDeal(deal: DealRow) {
   // The administration is already covered by calculatorInputs. Keep the original
   // quote hash shape so existing approval links remain valid after this addition.
   const quote: Partial<DealApprovalQuoteSnapshot> = quoteSnapshotFromDeal(deal);
@@ -580,6 +581,7 @@ export async function acceptPublicDealApproval(
       })],
     );
     await queueLicenseIncrease(client, deal);
+    await queueDealFulfillment(client, updated, deal.user_id);
     return updated;
   });
 
@@ -718,6 +720,7 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
         ["telephone_approval_reason", "approval_button", "approval_method"], JSON.stringify({telephone_approval_reason:{before:null,after:reason},approval_button:{before:null,after:buttonLabel},approval_method:{before:null,after:actionLabel}})],
     );
     await queueLicenseIncrease(client, deal);
+    if (action !== "without_approval") await queueDealFulfillment(client, approval, actor.user.id);
     return updated.rows[0];
   });
   if (notificationKey) await deliverPendingApprovalNotifications(notificationKey).catch(() => console.error("Akkoordmelding blijft in de wachtrij."));

@@ -1,11 +1,10 @@
-import { getImplementationTicketName } from "@/lib/implementation-ticket-name";
+import { createImplementationTicket, readImplementationTicket } from "@/lib/implementation-ticket-creation";
 import { getImplementationTicketHours } from "@/lib/implementation-ticket-hours";
 import { NextResponse } from "next/server";
 import { requireLocalUser } from "@/lib/local-auth";
 import { query } from "@/lib/local-db";
 import { executeLocalTableQuery } from "@/lib/local-table";
 import { isProtectedAdminEmail } from "@/lib/protected-admin";
-import { fetchWithSmartTradeTimeout, getSmartTradePullHeaders } from "@/lib/smart-trade-pull-test";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -36,15 +35,10 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     }, { user: actor.user, profile: actor.profile });
     const implementation = access.data as TicketImplementation | null;
     if (!implementation) return json({ error: "Implementatie niet gevonden of niet toegankelijk." }, 404);
-    const key = `implementation-ticket:${implementation.id}`;
+    const { key, ticket: previousAttempt } = await readImplementationTicket(implementation.deal_id, implementation.id);
     const input = await request.json().catch(() => null);
-    const existing = await query<{ payload: { ticketId?: string; billingOrder?: number; attemptedAt?: string } }>("select payload from public.app_settings where key = $1", [key]);
-    if (existing.rows[0]) {
-      const ticketId = existing.rows[0].payload.ticketId;
-      if (ticketId) return json({ ticketId, billingOrder: existing.rows[0].payload.billingOrder ?? null, alreadyCreated: true });
-      if (input?.retryConfirmed !== true) return json({ error: "Het ticket wordt aangemaakt of de uitkomst is nog onbekend. Controleer eerst in Troublefree of het ticket bestaat voordat je het opnieuw laat aanmaken." }, 409);
-    }
-    const previousAttempt = existing.rows[0]?.payload;
+    if (previousAttempt?.ticketId) return json({ ticketId: previousAttempt.ticketId, billingOrder: previousAttempt.billingOrder ?? null, alreadyCreated: true });
+    if (previousAttempt && input?.retryConfirmed !== true) return json({ error: "Het ticket wordt aangemaakt of de uitkomst is nog onbekend. Controleer eerst in Troublefree of het ticket bestaat voordat je het opnieuw laat aanmaken." }, 409);
     if (previousAttempt && (!previousAttempt.attemptedAt || !Number.isFinite(Date.parse(previousAttempt.attemptedAt)) || Date.now() - Date.parse(previousAttempt.attemptedAt) < 300_000)) {
       return json({ error: "Wacht minimaal vijf minuten na de vorige poging en controleer in Troublefree of er geen ticket bestaat." }, 409);
     }
@@ -55,30 +49,13 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     const selected = input?.billingOrder ?? (orders.length === 1 ? orders[0].orderId : null);
     const billingOrder = (typeof selected === "number" || typeof selected === "string" && /^[1-9][0-9]*$/.test(selected)) ? positiveId(selected) : null;
     if (!billingOrder || !orders.some(order => Number(order.orderId) === billingOrder)) return json({ error: orders.length ? "Selecteer een aangemaakte verkooporder van deze implementatie als billing order." : "Maak eerst de verkooporder voor deze implementatie aan." }, 400);
-    const ticketName = getImplementationTicketName(orders.find(order => Number(order.orderId) === billingOrder)?.reference, rows[0]?.package_name);
-    const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });
-    const claimPayload = JSON.stringify({ status: "pending", billingOrder, createdBy: actor.user.id, attemptedAt: new Date().toISOString(),
-      ...(previousAttempt ? { previousAttempt, retryConfirmedBy: actor.user.id } : {}),
+    const result = await createImplementationTicket({
+      key, actorId: actor.user.id, relation, orderId: billingOrder, previousAttempt,
+      orderReference: orders.find(order => Number(order.orderId) === billingOrder)?.reference,
+      packageName: rows[0]?.package_name,
     });
-    const claim = previousAttempt
-      ? await query("update public.app_settings set payload = $2::jsonb, updated_at = now() where key = $1 and payload = $3::jsonb returning key", [key, claimPayload, JSON.stringify(previousAttempt)])
-      : await query("insert into public.app_settings (key, payload) values ($1, $2::jsonb) on conflict (key) do nothing returning key", [key, claimPayload]);
-    if (!claim.rows.length) return json({ error: "Dit implementatieticket wordt al aangemaakt. Probeer de status later opnieuw te controleren." }, 409);
-    // Retain the claim on network errors or ambiguous replies: a retry must not create a duplicate.
-    const response = await fetchWithSmartTradeTimeout("https://my.troublefree.nl/v3/api/ticketing/tickets", headers, "live", {
-      method: "POST", body: JSON.stringify({ relation, name: ticketName, description: "Consultancy", labels: [100, 99], primaryLabel: 100, priority: 2, defaultWorkType: 17, billingOrder, mainTask: { name: "Consultancy", assignedTo: { team: 100 } } }),
-    });
-    const body = await response.json().catch(() => null);
-    if (!response.ok) {
-      if (response.status >= 400 && response.status < 500 && response.status !== 408) {
-        await query("delete from public.app_settings where key = $1", [key]);
-      }
-      return json({ error: `Ticket aanmaken mislukt (status ${response.status}). Controleer de ticketrechten en instellingen in Troublefree.` }, 502);
-    }
-    const ticketId = positiveId(body?.data?.id ?? body?.id ?? body?.data);
-    if (!ticketId) return json({ error: "Troublefree heeft het verzoek ontvangen, maar geen herkenbaar ticketnummer teruggegeven. Controleer het ticket in Troublefree; er wordt niet automatisch opnieuw een ticket aangemaakt." }, 502);
-    await query("update public.app_settings set payload = $2::jsonb, updated_at = now() where key = $1", [key, JSON.stringify({ ticketId: String(ticketId), billingOrder, createdBy: actor.user.id, createdAt: new Date().toISOString() })]);
-    return json({ ticketId: String(ticketId), billingOrder });
+    if ("error" in result) return json({ error: result.error }, result.status);
+    return json({ ticketId: result.ticketId, billingOrder: result.billingOrder });
   } catch {
     return json({ error: "Ticket aanmaken kon niet worden bevestigd. Controleer eerst in Troublefree of het ticket is aangemaakt voordat je het opnieuw probeert." }, 502);
   }
@@ -97,7 +74,8 @@ async function ticketAccess(request: Request, context: TicketContext, write: boo
   }, { user: actor.user, profile: actor.profile });
   const implementation = result.data as TicketImplementation | null;
   if (!implementation) return { ok: false, status: 404, error: "Implementatie niet gevonden of niet toegankelijk." } as const;
-  return { ok: true, key: `implementation-ticket:${implementation.id}`, actor, implementation } as const;
+  const { key } = await readImplementationTicket(implementation.deal_id, implementation.id);
+  return { ok: true, key, actor, implementation } as const;
 }
 
 export async function GET(request: Request, context: TicketContext) {

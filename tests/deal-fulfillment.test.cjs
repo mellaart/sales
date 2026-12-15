@@ -36,3 +36,81 @@ test('existing expansion relation is reused; explicit links win and invalid IDs 
  for(const invalid of ['',0,-1,true,'abc','12.5',null])assert.equal(getDealRelationId({calculator_inputs:{assetsExpansion:{relationId:invalid}}}),null);
  assert.equal(getDealRelationId({}),null);
 });
+
+test('approved deals wait for a relation, create orders before the ticket, and safely resume partial work', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create table app_settings(key text primary key, payload jsonb, updated_at timestamptz not null default now());
+      create table profiles(id text primary key, email text, employee_relation_id int);
+      create table deals(id text primary key, user_id text, accepted_at timestamptz, smart_trade_relation_id int,
+        package_name text, implementation_total int, calculator_inputs jsonb, modules jsonb);
+      create table deal_approvals(id text primary key, deal_id text, token_version int, status text, accepted_at timestamptz, snapshot_hash text);
+      create table implementations(id text primary key, deal_id text, smart_trade_order_id text, smart_trade_order_pending_at timestamptz,
+        smart_trade_order_created_at timestamptz, updated_at timestamptz, progress jsonb);
+      insert into profiles values ('consultant','consultant@example.test',21);
+      insert into deals values ('deal','consultant','2026-12-15T10:00:00.123456Z',null,'Premium',100,'{}','[]');
+      insert into deal_approvals values ('approval','deal',1,'accepted','2026-12-15T10:00:00.123456Z','100');
+      insert into implementations(id,deal_id) values ('impl','deal');
+    `);
+    const calls = [];
+    let ticketAllowed = false;
+    const trade = {
+      getSmartTradePullConfig: () => ({ baseUrl: 'https://example.test' }),
+      getSmartTradePullHeaders: () => ({}),
+      fetchWithSmartTradeTimeout: async (url, headers, environment, request) => {
+        calls.push({ url, body: JSON.parse(request.body) });
+        if (url.endsWith('/orders')) return Response.json({ data: { id: 444 } });
+        return ticketAllowed ? Response.json({ data: { id: 456 } }) : new Response(null, { status: 403 });
+      },
+    };
+    const dbApi = { query: (sql, args) => db.query(sql, args), createId: require('node:crypto').randomUUID };
+    const queue = load('lib/deal-fulfillment-queue.ts', { '@/lib/local-db': dbApi });
+    const worker = load('lib/approved-deal-fulfillment.ts', {
+      '@/lib/admin-api': { getServiceClient: () => null },
+      '@/lib/deal-approval-server': { snapshotHashFromDeal: deal => String(deal.implementation_total) },
+      '@/lib/deal-relation': load('lib/deal-relation.ts'),
+      '@/lib/implementation-order': load('lib/implementation-order.ts'),
+      '@/lib/implementation-order-batch': load('lib/implementation-order-batch.ts', { '@/lib/local-db': dbApi, '@/lib/smart-trade-pull-test': trade }),
+      '@/lib/implementation-ticket-creation': load('lib/implementation-ticket-creation.ts', {
+        '@/lib/local-db': dbApi, '@/lib/smart-trade-pull-test': trade, '@/lib/implementation-ticket-name': load('lib/implementation-ticket-name.ts'),
+      }),
+      '@/lib/local-db': dbApi,
+      '@/lib/price-settings-storage': { readStoredPricingConfig: async () => ({ pricingConfig: { modules: [], packages: [] } }) },
+      '@/lib/protected-admin': { PROTECTED_ADMIN_EMAILS: ['admin@example.test'] },
+    });
+    const approval = (await db.query('select * from deal_approvals')).rows[0];
+    const reschedule = () => db.exec("update app_settings set updated_at=now()-interval '6 minutes' where key like 'deal-fulfillment:%'");
+    const current = () => queue.getDealFulfillmentStatus('deal');
+    await db.transaction(tx => queue.queueDealFulfillment(tx, approval, 'consultant'));
+    assert.equal((await current()).status, 'queued');
+    await worker.processApprovedDeals({ approvalId: 'approval' });
+    assert.match((await current()).message, /klantrelatie/);
+    assert.deepEqual(calls, []);
+
+    await db.exec("update deals set smart_trade_relation_id=123 where id='deal'");
+    await reschedule();
+    await Promise.all([worker.processApprovedDeals(), worker.processApprovedDeals({ dealId: 'deal' })]);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].body.debtor, 123);
+    assert.equal(calls[0].body.employee, 21);
+    assert.equal(calls[1].body.billingOrder, 444);
+    assert.equal((await current()).status, 'waiting');
+    assert.deepEqual((await current()).orderIds, ['444']);
+    assert.equal((await db.query("select smart_trade_order_id from implementations where id='impl'")).rows[0].smart_trade_order_id, '444');
+
+    ticketAllowed = true;
+    await reschedule();
+    await worker.processApprovedDeals();
+    assert.deepEqual(await current(), { status: 'done', orderIds: ['444'], ticketId: '456', message: undefined });
+    assert.equal(calls.length, 3, 'only the rejected ticket is retried');
+    await worker.processApprovedDeals();
+    assert.equal(calls.length, 3, 'confirmed work is never repeated');
+
+    await db.exec("update deal_approvals set token_version=2; update deals set implementation_total=200");
+    await db.transaction(tx => queue.queueDealFulfillment(tx, { ...approval, token_version: 2 }, 'consultant'));
+    await worker.processApprovedDeals();
+    assert.deepEqual((await db.query("select payload->>'status' as status from app_settings where key='deal-fulfillment:approval:2'")).rows, [{ status: 'stale' }]);
+    assert.equal(calls.length, 3, 'changed offers do not generate external orders');
+  } finally { await db.close(); }
+});

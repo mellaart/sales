@@ -1,4 +1,5 @@
 import { syncLicenseIncreases } from "@/lib/admin-tool-licenses";
+import { processApprovedDeals } from "@/lib/approved-deal-fulfillment";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
     });
     const licenses = await syncLicenseIncreases().catch(() => ({synced:0,failed:1}));
     const result = await syncPendingCustomerIntakes();
+    await processApprovedDeals().catch(error => console.error("Goedgekeurde deals verwerken mislukt:", error));
     return jsonResponse({ ok: result.failed === 0 && approvalNotifications.failed === 0 && licenses.failed === 0, ...result, approvalNotifications, licenses }, result.failed > 0 || approvalNotifications.failed > 0 || licenses.failed > 0 ? 207 : 200);
   } catch (error) {
     return jsonResponse({

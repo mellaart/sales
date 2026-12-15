@@ -14,6 +14,7 @@ import { getDealRelationId } from "@/lib/deal-relation";
 import DealImplementationDetails from "@/components/deal-implementation-details";
 import { getMiscellaneousOrderLines } from "@/lib/implementation-order";
 import DealFulfillmentPanel from "@/components/deal-fulfillment-panel";
+import type { DealFulfillmentStatus } from "@/lib/deal-fulfillment-queue";
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -410,6 +411,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const [acceptedAt, setAcceptedAt] = useState<string | null>(null);
   const [acceptedByName, setAcceptedByName] = useState("");
   const isManualApproval = acceptedByName.startsWith("Handmatig akkoord vastgelegd door ");
+  const [fulfillment, setFulfillment] = useState<DealFulfillmentStatus | null>(null);
   const [acceptedByEmail, setAcceptedByEmail] = useState("");
   const [manualApprovalBusy, setManualApprovalBusy] = useState(false);
   const [manualApprovalOpen, setManualApprovalOpen] = useState(false);
@@ -465,6 +467,31 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
     || (dealOwnerId === user?.id ? currentSalesWorkdays : "");
   const selectedSalesPhone = selectedSalesConsultant?.mobile_phone
     || (dealOwnerId === user?.id ? currentSalesPhone : "");
+
+  useEffect(() => {
+    if (!acceptedAt) {
+      setFulfillment(null);
+      return;
+    }
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function loadFulfillment() {
+      try {
+        const response = await fetch(`/api/deal-approvals?dealId=${encodeURIComponent(dealId)}`, { cache: "no-store" });
+        if (response.ok && active) {
+          const result = await response.json();
+          if (!active) return;
+          setFulfillment(result.fulfillment ?? null);
+          if (!result.fulfillment || ["done", "skipped", "stale"].includes(result.fulfillment.status)) return;
+        }
+      } catch {
+        // The next status check can recover from a temporary connection failure.
+      }
+      if (active) timer = setTimeout(loadFulfillment, 15_000);
+    }
+    void loadFulfillment();
+    return () => { active = false; clearTimeout(timer); };
+  }, [acceptedAt, dealId]);
 
   useEffect(() => {
     async function loadSalesConsultants() {
@@ -898,7 +925,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       setAcceptedByEmail(result.deal.accepted_by_email || "");
       setApprovalStatus("accepted");
       setManualApprovalOpen(false);
-      setStatus("Handmatig akkoord is vastgelegd. De deal kan verder worden verwerkt.");
+      setStatus("Handmatig akkoord is vastgelegd. De automatische verwerking is ingepland.");
       void refreshDealAssets(true);
     } catch (error) { setManualApprovalError(error instanceof Error ? error.message : "Akkoord opslaan mislukt."); }
     finally { setManualApprovalBusy(false); }
@@ -2665,6 +2692,13 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                     </button>
                   ) : null}
                 </div>
+                {acceptedAt && fulfillment ? (
+                  <div className="save-status" role="status">
+                    {fulfillment.message ?? (fulfillment.status === "done" ? "De verkooporder en het implementatieticket zijn aangemaakt." : "Sales verwerkt de verkooporder en het implementatieticket automatisch.")}
+                    {fulfillment.orderIds?.length ? ` Verkooporder: ${fulfillment.orderIds.join(", ")}.` : ""}
+                    {fulfillment.ticketId ? ` Implementatieticket: ${fulfillment.ticketId}.` : ""}
+                  </div>
+                ) : null}
                 {canEditDeal && !acceptedAt ? (
                   <div className="deal-approval-actions">
                     <button

@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { processApprovedDeals } from "@/lib/approved-deal-fulfillment";
 import { requireLocalUser } from "@/lib/local-auth";
 import { isProtectedAdminEmail } from "@/lib/protected-admin";
 import { recordTelephoneDealApproval } from "@/lib/deal-approval-server";
@@ -15,6 +16,10 @@ export async function POST(request: Request, context: {params: Promise<{dealId: 
     const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
     if ((action !== "telephone" || !isProtectedAdminEmail(actor.user.email)) && (!reason || reason.length > 4000)) return json({error:"Vul een reden in van maximaal 4000 tekens."},400);
     const {dealId} = await context.params;
-    return json({deal:await recordTelephoneDealApproval(dealId,actor,reason,action)});
+    const deal = await recordTelephoneDealApproval(dealId,actor,reason,action);
+    if (action !== "without_approval") {
+      after(() => processApprovedDeals({ dealId }).catch(error => console.error("Akkoordverwerking blijft in de wachtrij:", error)));
+    }
+    return json({deal});
   } catch { return json({error:"Actie vastleggen mislukt. Vernieuw de deal en probeer opnieuw."},500); }
 }

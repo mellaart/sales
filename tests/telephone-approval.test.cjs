@@ -2,7 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 function compile(code,deps){const mod={exports:{}};new Function('module','exports','require',ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(mod,mod.exports,name=>deps[name]);return mod.exports;}
 test('telephone approval requires a reason except for Erik and explicit confirmation',async()=>{
  let actor={ok:false};let calls=0;
- const {POST}=compile(fs.readFileSync('app/api/deals/[dealId]/telephone-approval/route.ts','utf8'),{'next/server':{NextResponse:{json:(body,options)=>({body,...options})}},'@/lib/local-auth':{requireLocalUser:async()=>actor},'@/lib/protected-admin':{isProtectedAdminEmail:email=>email==='owner@test.nl'},'@/lib/deal-approval-server':{recordTelephoneDealApproval:async()=>{calls++;return {accepted_at:'now'}}}});
+ const {POST}=compile(fs.readFileSync('app/api/deals/[dealId]/telephone-approval/route.ts','utf8'),{'@/lib/approved-deal-fulfillment':{},'next/server':{after:()=>{},NextResponse:{json:(body,options)=>({body,...options})}},'@/lib/local-auth':{requireLocalUser:async()=>actor},'@/lib/protected-admin':{isProtectedAdminEmail:email=>email==='owner@test.nl'},'@/lib/deal-approval-server':{recordTelephoneDealApproval:async()=>{calls++;return {accepted_at:'now'}}}});
  const run=body=>POST(new Request('https://example.test',{method:'POST',body:JSON.stringify(body)}),{params:Promise.resolve({dealId:'deal'})});
  assert.equal((await run({confirmed:true})).status,401);actor={ok:true,user:{email:'other@test.nl'}};
  assert.equal((await run({confirmed:true})).status,400);
@@ -31,7 +31,7 @@ test('telephone approval records matching deal and approval, preserves recorder 
  const source=fs.readFileSync('lib/deal-approval-server.ts','utf8');const fragment=source.slice(source.indexOf('export async function recordTelephoneDealApproval'));
  const code=ts.transpileModule(fragment,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const mod={exports:{}};
- new Function('exports','withTransaction','canManageDeal','createId','quoteSnapshotFromDeal','snapshotHashFromDeal','queueLicenseIncrease','syncLicenseIncreases','isProtectedAdminEmail','deliverPendingApprovalNotifications',code)(mod.exports,fn=>db.transaction(fn),()=>true,()=> 'approval',()=>({total:100}),()=> 'snapshot',license.queueLicenseIncrease,async()=>{},email=>email==='owner@test.nl',async()=>{});
+ new Function('exports','withTransaction','canManageDeal','createId','quoteSnapshotFromDeal','snapshotHashFromDeal','queueLicenseIncrease','syncLicenseIncreases','isProtectedAdminEmail','deliverPendingApprovalNotifications','queueDealFulfillment',code)(mod.exports,fn=>db.transaction(fn),()=>true,()=> 'approval',()=>({total:100}),()=> 'snapshot',license.queueLicenseIncrease,async()=>{},email=>email==='owner@test.nl',async()=>{},compile(fs.readFileSync('lib/deal-fulfillment-queue.ts','utf8'),{'@/lib/local-db':{}}).queueDealFulfillment);
  const actor={user:{id:'user',email:'owner@test.nl'},profile:{full_name:'Owner'}};
  const first=await mod.exports.recordTelephoneDealApproval('deal',actor);
  assert.equal((await db.query("select * from app_settings where key like 'deal-approval-notification:telephone:%'")).rows.length,0);
@@ -52,7 +52,9 @@ test('telephone approval records matching deal and approval, preserves recorder 
  assert.equal(event.changes.approval_method.after,'Telefonisch akkoord ontvangen');
  await db.exec("update deals set accepted_at=null where id='deal'; update deal_approvals set token_version=token_version+1 where deal_id='deal'");
  await assert.rejects(()=>mod.exports.recordTelephoneDealApproval('deal',actor,'','without_approval'),/reden/);
+ const queuedBeforeBypass=(await db.query("select count(*) from app_settings where key like 'deal-fulfillment:%'")).rows[0].count;
  const bypass=await mod.exports.recordTelephoneDealApproval('deal',actor,'Spoedlevering','without_approval');
+ assert.equal((await db.query("select count(*) from app_settings where key like 'deal-fulfillment:%'")).rows[0].count,queuedBeforeBypass);
  assert.match(bypass.accepted_by_name,/Zonder akkoord doorgezet/);
  assert.equal((await db.query("select payload from app_settings where payload->>'method'='without_approval' and key like 'deal-approval-notification:%'")).rows.length,0);
  await db.exec("update deals set accepted_at=null where id='deal'; update deal_approvals set token_version=token_version+1 where deal_id='deal'");
@@ -68,6 +70,7 @@ test('telephone approval records matching deal and approval, preserves recorder 
  const consultant={...actor,user:{id:'user',email:'consultant@test.nl'}};
  await assert.rejects(()=>mod.exports.recordTelephoneDealApproval('deal',actor,'','manual'),/reden/);
  const manual=await mod.exports.recordTelephoneDealApproval('deal',consultant,'Klantenmail ontvangen','manual');
+ assert.equal((await db.query("select payload from app_settings where key like 'deal-fulfillment:%' and payload->>'acceptedAt'=$1",[manual.accepted_at.toISOString()])).rows[0].payload.actorId,'user');
  assert.equal(manual.accepted_by_name,'Handmatig akkoord vastgelegd door Owner');
  const manualMail=(await db.query("select payload from app_settings where payload->>'method'='manual' and key like 'deal-approval-notification:%'")).rows[0].payload;
  assert.equal(manualMail.reason,'Klantenmail ontvangen');

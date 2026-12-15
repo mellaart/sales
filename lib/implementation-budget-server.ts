@@ -17,8 +17,9 @@ export async function getImplementationBudgetState(implementationId: string) {
        i.implementation_custom_work_items,i.implementation_customer_work_approvals
        from public.implementations i join public.deals d on d.id=i.deal_id where i.id=$1`, [implementationId]),
     query<{ key: string; payload: { rows?: Record<string, BudgetRow>; version?: string; ticketId?: string } }>(
-      "select key,payload from public.app_settings where key=any($1::text[])",
-      [[`implementation-budget:${implementationId}`, `implementation-ticket:${implementationId}`]]),
+      `select key,payload from public.app_settings
+       where key=any($1::text[]) or key=(select 'deal-ticket:' || deal_id from public.implementations where id=$2)`,
+      [[`implementation-budget:${implementationId}`, `implementation-ticket:${implementationId}`], implementationId]),
     readStoredPricingConfig(getServiceClient()),
     getImplementationHoursPerDay(),
   ]);
@@ -48,5 +49,6 @@ export async function getImplementationBudgetState(implementationId: string) {
     allocationComplete, remainingDays: balance?.remainingDays ?? null,
     hoursPerDay, approvals: normalizeImplementationCustomerWorkApprovals(record?.implementation_customer_work_approvals),
     estimateDays: estimate.rawDays, missingStandards: estimate.missing,
-    ticketId: settings.rows.find(row => row.key === `implementation-ticket:${implementationId}`)?.payload.ticketId };
+    ticketId: (settings.rows.find(row => row.key === `implementation-ticket:${implementationId}`)
+      ?? settings.rows.find(row => row.key.startsWith("deal-ticket:")))?.payload.ticketId };
 }

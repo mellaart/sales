@@ -48,6 +48,7 @@ test('acceptance saves both statuses and durable mail before attempting delivery
       '@/lib/protected-admin':{isProtectedAdminEmail:()=>false},
       '@/lib/local-db':{query:(sql,args)=>db.query(sql,args),withTransaction: callback=>db.transaction(tx=>callback(tx))},
       '@/lib/development-lines':development,
+      '@/lib/deal-fulfillment-queue':load('lib/deal-fulfillment-queue.ts',{'@/lib/local-db':{}}),
       '@/lib/admin-tool-licenses':{...load('lib/admin-tool-licenses.ts', {'@/lib/local-db':{},'@/lib/deal-relation':load('lib/deal-relation.ts'),'@/lib/smart-trade-api':{}}),syncLicenseIncreases:async()=>{}},
       '@/lib/deal-approval-notification':{deliverPendingApprovalNotifications:async()=>{deliveryCalls++;throw new Error('mail failure')}},
     }, '\nexport const testHash = snapshotHashFromDeal;');
@@ -57,10 +58,11 @@ test('acceptance saves both statuses and durable mail before attempting delivery
     const request=new Request('https://example.test');
     const result=await approvalModule.acceptPublicDealApproval(request,'approval',1,{name:'Klant',email:'klant@example.test'});
     assert.equal(result.status,'accepted');
+    assert.equal((await db.query("select payload from app_settings where key='deal-fulfillment:approval:1'")).rows[0].payload.actorId,'sales');
     assert.equal((await db.query('select accepted_by_name from deals')).rows[0].accepted_by_name,'Klant');
     assert.equal((await db.query('select payload from app_settings')).rows[0].payload.status,'pending');
     await approvalModule.acceptPublicDealApproval(request,'approval',1,{name:'Other',email:'other@example.test'});
-    assert.equal((await db.query('select count(*) from app_settings')).rows[0].count,2);
+    assert.equal((await db.query('select count(*) from app_settings')).rows[0].count,3);
     assert.equal((await db.query("select payload from app_settings where key='admin-tool-license:deal'")).rows[0].payload.quantity,2);
     assert.equal((await db.query('select accepted_by_name from deals')).rows[0].accepted_by_name,'Klant');
     assert.equal(deliveryCalls,2);
@@ -69,7 +71,7 @@ test('acceptance saves both statuses and durable mail before attempting delivery
     // The intentionally failing mail transport is allowed to report a recovery failure.
     await assert.rejects(() => approvalModule.recoverAcceptedDealApproval('approval',1), /mail failure/);
     assert.equal((await db.query('select accepted_by_name from deals')).rows[0].accepted_by_name,'Klant');
-    assert.equal((await db.query('select count(*) from app_settings')).rows[0].count,2);
+    assert.equal((await db.query('select count(*) from app_settings')).rows[0].count,3);
     assert.equal((await db.query("select payload from app_settings where key='admin-tool-license:deal'")).rows[0].payload.quantity,2);
     await db.exec("update deals set monthly_total = 50");
     await assert.rejects(() => approvalModule.recoverAcceptedDealApproval('approval',1), /gewijzigd/);

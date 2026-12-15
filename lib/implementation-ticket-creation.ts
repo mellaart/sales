@@ -1,0 +1,69 @@
+import { getImplementationTicketName } from "@/lib/implementation-ticket-name";
+import { query } from "@/lib/local-db";
+import { fetchWithSmartTradeTimeout, getSmartTradePullHeaders } from "@/lib/smart-trade-pull-test";
+
+export type ImplementationTicket = {
+  ticketId?: string;
+  orderId?: string;
+  billingOrder?: number;
+  attemptedAt?: string;
+};
+
+export async function readImplementationTicket(dealId: string, implementationId?: string | null) {
+  const dealKey = `deal-ticket:${dealId}`;
+  const legacyKey = implementationId ? `implementation-ticket:${implementationId}` : dealKey;
+  const { rows } = await query<{ key: string; payload: ImplementationTicket }>(
+    "select key,payload from public.app_settings where key = any($1::text[])",
+    [[legacyKey, dealKey]],
+  );
+  const saved = rows.find(row => row.key === legacyKey) ?? rows.find(row => row.key === dealKey);
+  return { key: saved?.key ?? dealKey, ticket: saved?.payload };
+}
+
+export async function createImplementationTicket(input: {
+  key: string;
+  actorId: string;
+  relation: number;
+  orderId: number;
+  orderReference?: string;
+  packageName?: string | null;
+  previousAttempt?: ImplementationTicket;
+}): Promise<{ error: string; status: number } | { ticketId: string; orderId: string; billingOrder: number }> {
+  const { key, actorId, relation, orderId, previousAttempt } = input;
+  const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });
+  const order = { orderId: String(orderId), billingOrder: orderId };
+  const claimPayload = JSON.stringify({
+    ...order, status: "pending", createdBy: actorId, attemptedAt: new Date().toISOString(),
+    ...(previousAttempt ? { previousAttempt, retryConfirmedBy: actorId } : {}),
+  });
+  const claim = previousAttempt
+    ? await query("update public.app_settings set payload=$2::jsonb,updated_at=now() where key=$1 and payload=$3::jsonb returning key", [key, claimPayload, JSON.stringify(previousAttempt)])
+    : await query("insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing returning key", [key, claimPayload]);
+  if (!claim.rows.length) return { error: "Dit implementatieticket wordt al aangemaakt. Vernieuw de status.", status: 409 } as const;
+
+  // Keep the claim if Troublefree may have processed the request.
+  const response = await fetchWithSmartTradeTimeout("https://my.troublefree.nl/v3/api/ticketing/tickets", headers, "live", {
+    method: "POST",
+    body: JSON.stringify({
+      name: getImplementationTicketName(input.orderReference, input.packageName),
+      description: "Consultancy", priority: 2, primaryLabel: 100, labels: [99, 100],
+      relation, defaultWorkType: 17, billingOrder: orderId,
+      mainTask: { name: "Consultancy", assignedTo: { team: 100 } },
+    }),
+  });
+  if (!response.ok) {
+    if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+      await query("delete from public.app_settings where key=$1 and payload=$2::jsonb", [key, claimPayload]);
+    }
+    return { error: `Ticket aanmaken mislukt (status ${response.status}). Controleer Troublefree.`, status: 502 } as const;
+  }
+  const body = await response.json().catch(() => null);
+  const ticketId = String(body?.data?.id ?? body?.id ?? body?.data ?? "");
+  if (!/^[1-9][0-9]*$/.test(ticketId) || !Number.isSafeInteger(Number(ticketId))) {
+    return { error: "Geen herkenbaar ticketnummer ontvangen. Controleer Troublefree voordat je opnieuw probeert.", status: 502 } as const;
+  }
+  await query("update public.app_settings set payload=$2::jsonb,updated_at=now() where key=$1", [
+    key, JSON.stringify({ ...order, ticketId, createdBy: actorId, createdAt: new Date().toISOString() }),
+  ]);
+  return { ...order, ticketId };
+}

@@ -409,6 +409,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const [approvalExpiresAt, setApprovalExpiresAt] = useState<string | null>(null);
   const [acceptedAt, setAcceptedAt] = useState<string | null>(null);
   const [acceptedByName, setAcceptedByName] = useState("");
+  const isManualApproval = acceptedByName.startsWith("Handmatig akkoord vastgelegd door ");
   const [acceptedByEmail, setAcceptedByEmail] = useState("");
   const [manualApprovalBusy, setManualApprovalBusy] = useState(false);
   const [manualApprovalOpen, setManualApprovalOpen] = useState(false);
@@ -877,19 +878,18 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
     }
   }
 
-  async function handleTelephoneApproval(action: "telephone" | "without_approval", suppliedReason: string) {
+  async function handleManualApproval(suppliedReason: string) {
     if (!canEditDeal || manualApprovalBusy || acceptedAt) return;
     const reason = suppliedReason.trim();
     if (!reason || reason.length > 4000) {
       setManualApprovalError("Vul een reden in van maximaal 4000 tekens.");
       return;
     }
-    if (action === "telephone" && isProtectedAdminEmail(user?.email) && !window.confirm(`Heeft ${customerName || "de klant"} telefonisch akkoord gegeven op deze opgeslagen offerte? Het akkoord wordt op jouw naam vastgelegd.`)) return;
     setManualApprovalError("");
     setManualApprovalBusy(true);
     try {
       const response = await fetch(`/api/deals/${dealId}/telephone-approval`, {
-        method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({confirmed:true,reason,action}),
+        method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({confirmed:true,reason,action:"manual"}),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Akkoord opslaan mislukt.");
@@ -898,7 +898,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       setAcceptedByEmail(result.deal.accepted_by_email || "");
       setApprovalStatus("accepted");
       setManualApprovalOpen(false);
-      setStatus(action === "without_approval" ? "Zonder akkoord doorgezet. De deal kan verder worden verwerkt." : "Telefonisch akkoord is vastgelegd. De deal kan verder worden verwerkt.");
+      setStatus("Handmatig akkoord is vastgelegd. De deal kan verder worden verwerkt.");
       void refreshDealAssets(true);
     } catch (error) { setManualApprovalError(error instanceof Error ? error.message : "Akkoord opslaan mislukt."); }
     finally { setManualApprovalBusy(false); }
@@ -2061,7 +2061,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
               {implementation ? "Implementatie gestart" : archivedAt ? "Gearchiveerd" : "Versie 8"}
             </StatusPill>
             {acceptedAt ? (
-              <StatusPill tone="success">Klant akkoord</StatusPill>
+              <StatusPill tone="success">{isManualApproval ? "Handmatig akkoord" : "Klant akkoord"}</StatusPill>
             ) : approvalRequestedAt ? (
               <StatusPill tone={approvalExpired ? "danger" : "warning"}>
                 {approvalExpired ? "Akkoordlink verlopen" : "Wacht op akkoord"}
@@ -2636,7 +2636,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                     <span>Akkoord klant</span>
                     <strong>
                       {acceptedAt
-                        ? "Offerte geaccepteerd"
+                        ? isManualApproval ? "Handmatig akkoord vastgelegd" : "Offerte geaccepteerd"
                         : approvalRequestedAt
                           ? approvalExpired
                             ? "Akkoordlink is verlopen"
@@ -2685,24 +2685,12 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                       hidden={!manualApprovalOpen}
                       onSubmit={(event) => {
                         event.preventDefault();
-                        const fields = new FormData(event.currentTarget);
-                        const action = fields.get("action");
-                        const reason = fields.get("reason");
-                        if ((action === "telephone" || action === "without_approval") && typeof reason === "string") {
-                          void handleTelephoneApproval(action, reason);
-                        }
+                        const reason = new FormData(event.currentTarget).get("reason");
+                        if (typeof reason === "string") void handleManualApproval(reason);
                       }}
                     >
                       {manualApprovalOpen ? (
                         <fieldset className="deal-approval-fields" disabled={manualApprovalBusy} aria-label="Handmatig akkoord vastleggen">
-                          <label className="input-wrap">
-                            <span className="input-label">Actie</span>
-                            <select className="input" name="action" defaultValue="" required>
-                              <option value="" disabled>Kies een actie</option>
-                              <option value="telephone">Telefonisch akkoord ontvangen</option>
-                              <option value="without_approval">Zonder akkoord doorzetten</option>
-                            </select>
-                          </label>
                           <label className="input-wrap">
                             <span className="input-label">Reden</span>
                             <textarea className="textarea" name="reason" rows={3} maxLength={4000} required />

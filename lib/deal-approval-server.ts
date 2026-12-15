@@ -667,12 +667,13 @@ export async function getDealApprovalForActor(
   return { approval: toSummary(request, approval) } as const;
 }
 
-export async function recordTelephoneDealApproval(dealId: string, actor: Actor, suppliedReason = "", action: "telephone" | "without_approval" = "telephone") {
-  if (action !== "telephone" && action !== "without_approval") throw new Error("Ongeldige akkoordactie.");
+export async function recordTelephoneDealApproval(dealId: string, actor: Actor, suppliedReason = "", action: "telephone" | "without_approval" | "manual" = "telephone") {
+  if (action !== "telephone" && action !== "without_approval" && action !== "manual") throw new Error("Ongeldige akkoordactie.");
   const exempt = action === "telephone" && isProtectedAdminEmail(actor.user.email);
   const reason = suppliedReason.trim() || (exempt ? "Klant heeft telefonisch akkoord gegeven." : "");
   const buttonLabel = "Handmatig akkoord vastleggen";
-  const actionLabel = action === "telephone" ? "Telefonisch akkoord ontvangen" : "Zonder akkoord doorzetten";
+  const actionLabel = action === "manual" ? "Handmatig akkoord" : action === "telephone" ? "Telefonisch akkoord ontvangen" : "Zonder akkoord doorzetten";
+  const recordLabel = action === "manual" ? "Handmatig akkoord vastgelegd" : action === "telephone" ? "Telefonisch akkoord, vastgelegd" : "Zonder akkoord doorgezet";
   if (!exempt && (!reason || reason.length > 4000)) throw new Error("Een reden is verplicht (maximaal 4000 tekens).");
   let notificationKey: string | null = null;
   const accepted = await withTransaction(async client => {
@@ -683,7 +684,7 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
     if (!deal || !canManageDeal(actor, deal)) throw new Error("Deal niet toegankelijk.");
     if (deal.accepted_at) return deal;
     const recorder = actor.profile.full_name || actor.user.email || "Beheerder";
-    const name = `${action === "telephone" ? "Telefonisch akkoord, vastgelegd" : "Zonder akkoord doorgezet"} door ${recorder}`;
+    const name = `${recordLabel} door ${recorder}`;
     const approved = await client.query<DealApprovalRow>(
       `insert into public.deal_approvals (id, deal_id, created_by, status, recipient_email, contact_name, quote_snapshot, snapshot_hash, accepted_at, accepted_by_name, accepted_by_email)
        values ($1,$2,$3,'accepted',$4,$5,$6::jsonb,$7,now(),$8,$9)
@@ -712,14 +713,14 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
     }
     await client.query(
       `insert into public.audit_log(actor_id,actor_name,actor_email,action,entity_type,entity_id,entity_label,changed_fields,changes)
-       values ($1,$2,$3,'telephone_approval','deals',$4,$5,$6,$7::jsonb)`,
-      [actor.user.id,recorder,actor.user.email,dealId,deal.customer_name || deal.quote_title || dealId,
+       values ($1,$2,$3,$4,'deals',$5,$6,$7,$8::jsonb)`,
+      [actor.user.id,recorder,actor.user.email,action === "manual" ? "manual_approval" : "telephone_approval",dealId,deal.customer_name || deal.quote_title || dealId,
         ["telephone_approval_reason", "approval_button", "approval_method"], JSON.stringify({telephone_approval_reason:{before:null,after:reason},approval_button:{before:null,after:buttonLabel},approval_method:{before:null,after:actionLabel}})],
     );
     await queueLicenseIncrease(client, deal);
     return updated.rows[0];
   });
-  if (notificationKey) await deliverPendingApprovalNotifications(notificationKey).catch(() => console.error("Melding telefonisch akkoord blijft in de wachtrij."));
+  if (notificationKey) await deliverPendingApprovalNotifications(notificationKey).catch(() => console.error("Akkoordmelding blijft in de wachtrij."));
   await syncLicenseIncreases(dealId).catch(() => console.error("Admintool-verwerking blijft in de wachtrij."));
   return accepted;
 }

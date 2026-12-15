@@ -160,7 +160,7 @@ export const PAGE_HELP: PageHelp[] = [
           },
           {
             "title": "Verwerk het akkoord handmatig",
-            "text": "Klik op Handmatig akkoord vastleggen. Kies Telefonisch akkoord ontvangen of Zonder akkoord doorzetten, vul de reden in en klik op Opslaan."
+            "text": "Klik op Handmatig akkoord vastleggen, vul de reden in en klik op Opslaan."
           },
           {
             "title": "Start het vervolg",

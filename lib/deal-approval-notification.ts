@@ -5,6 +5,7 @@ import { sendWithSendmail } from "@/lib/customer-intake-notification";
 type QuoteDetails = { packageName?: string | null; totalUsers?: number | null; monthlyTotal?: number | null; implementationTotal?: number | null; modules?: unknown; calculatorInputs?: unknown };
 
 type Notification = { quoteDetails?: QuoteDetails; method?: string; buttonLabel?: string; reason?: string; quoteTitle?: string; dealId: string; customerName: string; acceptedAt: string; name: string; email: string };
+const manualMethods = new Set(["manual", "telephone_override", "telephone", "without_approval"]);
 
 function quoteDetailText(details: QuoteDetails | undefined): string[] {
   if (!details) return [];
@@ -54,11 +55,14 @@ export function approvalNotificationMessage(input: Notification, recipient: stri
   const url = new URL(`/deals/${encodeURIComponent(input.dealId)}`, process.env.SALES_PUBLIC_URL || "https://sales.troublefree.nl").toString();
   const date = new Intl.DateTimeFormat("nl-NL", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Amsterdam" }).format(new Date(input.acceptedAt));
   const override = input.method === "telephone_override" || input.method === "without_approval";
-  const manual = override || input.method === "telephone";
-  const content = [override ? "Doorgaan zonder akkoord van de klant" : input.method === "telephone" ? "Telefonisch akkoord vastgelegd" : "Klant akkoord met offerte", "", `Klant: ${input.customerName || "Onbekende klant"}`, `Naam: ${input.name}`, `E-mailadres: ${input.email}`, `Vastgelegd op: ${date}`, ...(manual ? [`Gebruikte knop: ${input.buttonLabel || (input.method === "without_approval" ? "Zonder akkoord doorzetten" : "Telefonisch akkoord vastleggen")}`, `Offerte: ${input.quoteTitle || ""}`, ...quoteDetailText(input.quoteDetails), "", `Reden: ${input.reason || ""}`] : []), "", `Bekijk de deal: ${url}`].join("\n");
+  const manual = manualMethods.has(input.method || "");
+  const heading = input.method === "manual" ? "Handmatig akkoord vastgelegd" : override ? "Doorgaan zonder akkoord van de klant" : input.method === "telephone" ? "Telefonisch akkoord vastgelegd" : "Klant akkoord met offerte";
+  const buttonLabel = input.buttonLabel || (input.method === "manual" ? "Handmatig akkoord vastleggen" : input.method === "without_approval" ? "Zonder akkoord doorzetten" : "Telefonisch akkoord vastleggen");
+  const subject = input.method === "manual" ? "Handmatig akkoord" : override ? "Zonder klantakkoord" : "Offerte akkoord";
+  const content = [heading, "", `Klant: ${input.customerName || "Onbekende klant"}`, `Naam: ${input.name}`, `E-mailadres: ${input.email}`, `Vastgelegd op: ${date}`, ...(manual ? [`Gebruikte knop: ${buttonLabel}`, `Offerte: ${input.quoteTitle || ""}`, ...quoteDetailText(input.quoteDetails), "", `Reden: ${input.reason || ""}`] : []), "", `Bekijk de deal: ${url}`].join("\n");
   return [
     `From: Smart Trade Sales <${sender}>`, `To: ${recipient}`,
-    `Subject: =?UTF-8?B?${Buffer.from(`${override ? "Zonder klantakkoord" : "Offerte akkoord"} - ${input.customerName || "klant"}`).toString("base64")}?=`,
+    `Subject: =?UTF-8?B?${Buffer.from(`${subject} - ${input.customerName || "klant"}`).toString("base64")}?=`,
     `Date: ${new Date().toUTCString()}`, "MIME-Version: 1.0",
     'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "",
     Buffer.from(content).toString("base64").match(/.{1,76}/g)?.join("\r\n") || "", "",
@@ -84,12 +88,13 @@ export async function deliverPendingApprovalNotifications(onlyKey: string | null
     );
     if (!claim.rows[0]) continue;
     const notification = claim.rows[0].payload;
-    if (["telephone_override", "telephone", "without_approval"].includes(notification.method || "") && isProtectedAdminEmail(notification.email)) {
+    const manual = manualMethods.has(notification.method || "");
+    if (manual && isProtectedAdminEmail(notification.email)) {
       await query(`update public.app_settings set payload = (payload - 'error') || '{"status":"suppressed"}'::jsonb, updated_at = now() where key = $1`, [row.key]);
       continue;
     }
     try {
-      await sendWithSendmail(process.env.SALES_SENDMAIL_PATH || "/usr/sbin/sendmail", sender, approvalNotificationMessage(claim.rows[0].payload, ["telephone_override", "telephone", "without_approval"].includes(claim.rows[0].payload.method || "") ? "Jesper@smarttrade.nl" : recipient, sender));
+      await sendWithSendmail(process.env.SALES_SENDMAIL_PATH || "/usr/sbin/sendmail", sender, approvalNotificationMessage(notification, manual ? "Jesper@smarttrade.nl" : recipient, sender));
       await query(`update public.app_settings set payload = (payload - 'error') || '{"status":"sent"}'::jsonb, updated_at = now() where key = $1`, [row.key]);
       sent++;
     } catch (error) {

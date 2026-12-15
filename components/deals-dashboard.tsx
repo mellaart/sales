@@ -85,7 +85,10 @@ function getArchivedDateLabel(deal: DealRecord) {
 }
 
 function dealApprovalLabel(deal: DealRecord) {
-  if (deal.accepted_at) return { label: "Klant akkoord", tone: "success" as const };
+  if (deal.accepted_at) {
+    const label = deal.accepted_by_name?.startsWith("Handmatig akkoord vastgelegd door ") ? "Handmatig akkoord" : "Klant akkoord";
+    return { label, tone: "success" as const };
+  }
   if (!deal.approval_requested_at) return null;
 
   const expiresAt = deal.approval_expires_at ? new Date(deal.approval_expires_at).getTime() : 0;

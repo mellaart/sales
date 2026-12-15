@@ -76,22 +76,22 @@ test('acceptance saves both statuses and durable mail before attempting delivery
   } finally { await db.close(); }
 });
 
-test('manual notifications name both buttons and explain why', () => {
+test('manual notifications identify the recorded approval and explain why', () => {
  const {approvalNotificationMessage}=load('lib/deal-approval-notification.ts',{'@/lib/local-db':{},'@/lib/customer-intake-notification':{}});
- for (const [method,buttonLabel] of [['telephone','Telefonisch akkoord vastleggen'],['without_approval','Zonder akkoord doorzetten']]) {
+ for (const [method,buttonLabel,heading] of [['telephone','Telefonisch akkoord vastleggen','Telefonisch akkoord vastgelegd'],['without_approval','Zonder akkoord doorzetten','Doorgaan zonder akkoord van de klant'],['manual','Handmatig akkoord vastleggen','Handmatig akkoord vastgelegd']]) {
   const message=approvalNotificationMessage({method,buttonLabel,reason:'Toelichting medewerker',dealId:'deal',customerName:'Klant',acceptedAt:'2026-12-11T09:00:00Z',name:'Medewerker',email:'test@example.test'},'Jesper@smarttrade.nl','sender@example.test');
   const body=Buffer.from(message.split('\r\n\r\n')[1].replace(/\s/g,''),'base64').toString();
   assert.ok(body.includes(`Gebruikte knop: ${buttonLabel}`));assert.match(body,/Reden: Toelichting medewerker/);
-  assert.ok(body.includes(method==='telephone'?'Telefonisch akkoord vastgelegd':'Doorgaan zonder akkoord van de klant'));
+  assert.ok(body.includes(heading));
  }
 });
 
-test('queued manual notifications for Erik are suppressed for both buttons and legacy retries', async () => {
+test('queued manual notifications for Erik are suppressed for current and legacy registrations', async () => {
  const db=new PGlite();try {
   await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz default now())");
   let sends=0;
   const notifications=load('lib/deal-approval-notification.ts',{'@/lib/local-db':{query:(sql,args)=>db.query(sql,args)},'@/lib/customer-intake-notification':{sendWithSendmail:async()=>{sends++;}}});
-  for(const method of ['telephone','without_approval','telephone_override']) {
+  for(const method of ['manual','telephone','without_approval','telephone_override']) {
    await db.query('insert into app_settings(key,payload) values($1,$2)',[`deal-approval-notification:${method}`,JSON.stringify({status:'failed',method,email:' Erik@Smarttrade.nl ',dealId:'deal'})]);
   }
   assert.deepEqual(await notifications.deliverPendingApprovalNotifications(),{sent:0,failed:0});
@@ -103,7 +103,7 @@ test('queued manual notifications for Erik are suppressed for both buttons and l
 
 test('manual mail includes every saved quote line with quantities, billing periods and extras', () => {
  const {approvalNotificationMessage}=load('lib/deal-approval-notification.ts',{'@/lib/local-db':{},'@/lib/customer-intake-notification':{}});
- for (const method of ['telephone','without_approval']) {
+ for (const method of ['manual','telephone','without_approval']) {
   const message=approvalNotificationMessage({method,dealId:'deal',customerName:'Klant',acceptedAt:'2026-12-14T09:00:00Z',name:'Medewerker',email:'test@example.test',quoteDetails:{monthlyTotal:30,implementationTotal:150,calculatorInputs:{assetsExpansion:{administrationName:'Vestiging Noord',lines:[{label:'Extra gebruiker',quantity:2,amount:30,cadence:'monthly'},{label:'Servicekosten',quantity:1,amount:120,cadence:'annual'},{label:'Installatie & uitleg',quantity:1,amount:100,cadence:'once'},{label:'Gratis accessoire',quantity:1,amount:0,cadence:'once'}]},includeTravelCosts:true,travelCostTotal:50,developmentHourlyRate:135,developmentLines:[{description:'Koppeling op maat',hours:1.5},{description:'Niet geoffreerd',hours:0}]}}},'Jesper@smarttrade.nl','sender@example.test');
   const body=Buffer.from(message.split('\r\n\r\n')[1].replace(/\s/g,''),'base64').toString().replace(/\u00a0/g,' ');
   assert.match(body,/Administratie: Vestiging Noord/);

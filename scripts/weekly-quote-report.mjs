@@ -13,7 +13,9 @@ select d.*, coalesce(nullif(btrim(p.full_name), ''), p.email, d.sales_name, '-')
        b.starts_at, b.ends_at,
        d.created_at >= b.starts_at and d.created_at < b.ends_at as is_new,
        d.accepted_at >= b.starts_at and d.accepted_at < b.ends_at
-         and not d.without_customer_approval as is_approved,
+         and not d.without_customer_approval and not d.manually_recorded as is_approved,
+       d.accepted_at >= b.starts_at and d.accepted_at < b.ends_at
+         and d.manually_recorded as is_manual,
        d.accepted_at >= b.starts_at and d.accepted_at < b.ends_at
          and d.without_customer_approval as is_forwarded
 from (
@@ -26,7 +28,8 @@ from (
         and s.payload->>'method' in ('without_approval', 'telephone_override')
         and (s.payload->>'recordedAt')::timestamptz = original.accepted_at
     )
-  ) as without_customer_approval
+  ) as without_customer_approval,
+  coalesce(original.accepted_by_name, '') like 'Handmatig akkoord vastgelegd door %' as manually_recorded
   from public.deals original
 ) d
 left join public.profiles p on p.id = d.user_id
@@ -46,8 +49,11 @@ export function reportWeek(now = new Date()) {
   return day.toISOString().slice(0,10);
 }
 export function quoteStatus(deal, now = new Date()) {
+  const recorder = String(deal.accepted_by_name || '');
   let status = deal.accepted_at
-    ? ((deal.without_customer_approval || String(deal.accepted_by_name || '').startsWith('Zonder akkoord doorgezet')) ? 'Zonder klantakkoord doorgezet' : 'Klant akkoord')
+    ? deal.without_customer_approval || recorder.startsWith('Zonder akkoord doorgezet')
+      ? 'Zonder klantakkoord doorgezet'
+      : recorder.startsWith('Handmatig akkoord vastgelegd door ') ? 'Handmatig akkoord vastgelegd' : 'Klant akkoord'
     : !deal.approval_requested_at ? 'Nog geen akkoord gevraagd'
     : deal.approval_expires_at && new Date(deal.approval_expires_at) <= now ? 'Akkoordtermijn verlopen' : 'Wacht op klantakkoord';
   return status + (deal.archived_at ? ' (gearchiveerd)' : '');
@@ -59,6 +65,7 @@ export function buildQuoteReport(deals, now = new Date()) {
   const period = `${date(start)} t/m ${date(last)}`;
   const fresh = deals.filter(d=>d.is_new);
   const approved = deals.filter(d=>d.is_approved);
+  const manual = deals.filter(d=>d.is_manual);
   const forwarded = deals.filter(d=>d.is_forwarded);
   const open = deals.filter(d=>!d.archived_at);
   const intro = `Nieuwe offertes en offertes die afgelopen week goedgekeurd zijn (${period}): ${fresh.length} nieuwe offertes en ${approved.length} goedgekeurde offertes; daarnaast ${forwarded.length} offertes die zonder klantakkoord zijn doorgezet. Hieronder staan per offerte de klant, offertetitel en alle offerteregels, consultant, bedrag, datum en huidige status.`;
@@ -74,7 +81,13 @@ export function buildQuoteReport(deals, now = new Date()) {
       html: `<h2>${html(title)}</h2>${rows.length ? `<table cellpadding="8" cellspacing="0" border="1" style="border-collapse:collapse;border-color:#dbe3ec"><thead><tr>${columns.map(c=>`<th align="left">${html(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(v=>`<td style="vertical-align:top">${html(v).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p>Geen offertes in deze categorie.</p>'}`,
     };
   };
-  const sections = [section('Nieuwe offertes (aanmaakdatum)',fresh,'created_at'),section('Afgelopen week goedgekeurde offertes (akkoorddatum)',approved,'accepted_at'),section('Afgelopen week zonder klantakkoord doorgezette offertes (doorzetdatum)',forwarded,'accepted_at'),section('Alle openstaande deals (aanmaakdatum)',open,'created_at')];
+  const sections = [
+    section('Nieuwe offertes (aanmaakdatum)',fresh,'created_at'),
+    section('Afgelopen week goedgekeurde offertes (akkoorddatum)',approved,'accepted_at'),
+    ...(manual.length ? [section('Afgelopen week handmatig vastgelegde akkoorden',manual,'accepted_at')] : []),
+    section('Afgelopen week zonder klantakkoord doorgezette offertes (doorzetdatum)',forwarded,'accepted_at'),
+    section('Alle openstaande deals (aanmaakdatum)',open,'created_at'),
+  ];
   const note = 'Nieuwe offertes zijn gebaseerd op de aanmaakdatum in Sales; dit bevestigt niet dat de offerte is verzonden. Openstaande deals zijn alle niet-gearchiveerde deals. Offertes die zonder klantakkoord zijn doorgezet staan apart in het weekoverzicht, op basis van de doorzetdatum.';
   return {subject:`Weekrapportage offertes - ${period}`, text:[intro,...sections.map(s=>s.text),note,'Smart Trade Sales'].join('\n\n'),html:`<div style="font-family:Calibri,Arial,sans-serif;color:#172033"><p>${html(intro)}</p>${sections.map(s=>s.html).join('')}<p>${html(note)}</p><p>Smart Trade Sales</p></div>`};
 }

@@ -2895,61 +2895,6 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                 </button>
               </article>
 
-              <article className="implementation-communication-card implementation-ticket-card">
-                <div className="implementation-communication-icon"><ClipboardCheck size={22} /></div>
-                <div className="implementation-communication-copy">
-                  <span>Implementatie ticket</span>
-                  <strong>{implementationTicketId ? `Ticket ${implementationTicketId}` : "Consultancy"}</strong>
-                  <p>Maak het ticket aan voor team Smart Trade Consultancy. Selecteer de medewerker daarna in Troublefree.</p>
-                  {implementationTicketId ? <div>
-                    <p>{ticketHours ? `Gewerkt: ${ticketHours.workedHours.toLocaleString("nl-NL", { maximumFractionDigits: 2 })} uur · ${ticketHours.workedDays.toLocaleString("nl-NL", { maximumFractionDigits: 2 })} dagen (${ticketHours.hoursPerDay} uur per dag, inclusief subtickets)` : ticketHoursError || "Gewerkte uren laden..."}</p>
-                    <button type="button" className="secondary-button" onClick={() => setTicketHoursRefresh(value => value + 1)}>Uren vernieuwen</button>
-                  </div> : null}
-                  {!implementationTicketId ? <label className="input-wrap">
-                    <span className="input-label">Billing order (verkooporder)</span>
-                    <select className="input" value={ticketBillingOrder} disabled={!canManageImplementation || implementationTicketBusy} onChange={event => setTicketBillingOrder(event.target.value)}>
-                      <option value="">{ticketBillingOrders.length ? "Selecteer de verkooporder" : "Maak eerst de implementatieorder aan"}</option>
-                      {ticketBillingOrders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}
-                    </select>
-                  </label> : null}
-                  {canManageImplementation && !implementationTicketId ? (
-                    <TicketEmployeeSelect employees={ticketEmployees} value={ticketEmployee}
-                      disabled={implementationTicketBusy || !implementationTicketLoaded} onChange={setTicketEmployee} />
-                  ) : null}
-                  <div className="implementation-ticket-actions">
-                  {canManageImplementation ? (
-                    <>
-                      <label>
-                        <span className="input-label">Ticket-ID</span>
-                        <input className="input" type="text" inputMode="numeric" pattern="[0-9]+" placeholder="Bijvoorbeeld 12345"
-                          value={existingImplementationTicketId} onChange={event => setExistingImplementationTicketId(event.target.value)}
-                          disabled={!canManageImplementation || implementationTicketBusy || !implementationTicketLoaded || implementationTicketPending} />
-                      </label>
-                      <button type="button" className="secondary-button" onClick={() => void handleImplementationTicket("link")}
-                        disabled={!canManageImplementation || implementationTicketBusy || !implementationTicketLoaded || implementationTicketPending || !/^[0-9]+$/.test(existingImplementationTicketId.trim())}>
-                        {implementationTicketId ? "Ticketkoppeling wijzigen" : "Bestaand ticket koppelen"}
-                      </button>
-                    </>
-                  ) : null}
-                {implementationTicketId && canManageImplementation ? (
-                  <button type="button" className="secondary-button" disabled={implementationTicketBusy || !implementationTicketLoaded || implementationTicketPending}
-                    onClick={() => void handleImplementationTicket("unlink")}>Ticket ontkoppelen</button>
-                ) : null}
-                {implementationTicketPending && canManageImplementation ? (
-                  <button type="button" className="secondary-button" disabled={implementationTicketBusy || !ticketBillingOrder || !ticketEmployee}
-                    onClick={() => void handleImplementationTicket("retry")}>Ticket opnieuw aanmaken</button>
-                ) : null}
-                <button type="button" className="primary-button"
-                  disabled={!ticketBillingOrder || !ticketEmployee || !canManageImplementation || !customerIntakeRelationId || !implementationTicketLoaded || implementationTicketPending || implementationTicketBusy || Boolean(implementationTicketId)}
-                  onClick={() => void handleImplementationTicket()}>
-                  <ClipboardCheck size={16} /> {implementationTicketBusy ? "Aanmaken..." : implementationTicketId ? "Ticket gekoppeld" : "Implementatie ticket aanmaken"}
-                </button>
-                  </div>
-                  {implementationTicketMessage ? <p role="status">{implementationTicketMessage}</p> : null}
-                </div>
-
-              </article>
-
               <article className="implementation-communication-card implementation-order-card">
                 <div className="implementation-communication-icon"><ClipboardCheck size={22} /></div>
                 <div className="implementation-communication-copy">
@@ -3007,6 +2952,61 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                     {implementationOrderMessage}
                   </div>
                 ) : null}
+              </article>
+
+              <article className="implementation-communication-card implementation-ticket-card">
+                <div className="implementation-communication-icon"><ClipboardCheck size={22} /></div>
+                <div className="implementation-communication-copy">
+                  <span>Implementatie ticket</span>
+                  <strong>{implementationTicketId ? `Ticket ${implementationTicketId}` : "Consultancy"}</strong>
+                  <p>Maak het ticket aan voor team Smart Trade Consultancy. Selecteer de medewerker daarna in Troublefree.</p>
+                  {implementationTicketId ? <div>
+                    <p>{ticketHours ? `Gewerkt: ${ticketHours.workedHours.toLocaleString("nl-NL", { maximumFractionDigits: 2 })} uur · ${ticketHours.workedDays.toLocaleString("nl-NL", { maximumFractionDigits: 2 })} dagen (${ticketHours.hoursPerDay} uur per dag, inclusief subtickets)` : ticketHoursError || "Gewerkte uren laden..."}</p>
+                    <button type="button" className="secondary-button" onClick={() => setTicketHoursRefresh(value => value + 1)}>Uren vernieuwen</button>
+                  </div> : null}
+                  {!implementationTicketId ? <label className="input-wrap">
+                    <span className="input-label">Billing order (verkooporder)</span>
+                    <select className="input" value={ticketBillingOrder} disabled={!canManageImplementation || implementationTicketBusy} onChange={event => setTicketBillingOrder(event.target.value)}>
+                      <option value="">{ticketBillingOrders.length ? "Selecteer de verkooporder" : "Maak eerst de implementatieorder aan"}</option>
+                      {ticketBillingOrders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}
+                    </select>
+                  </label> : null}
+                  {canManageImplementation && !implementationTicketId ? (
+                    <TicketEmployeeSelect employees={ticketEmployees} value={ticketEmployee}
+                      disabled={implementationTicketBusy || !implementationTicketLoaded} onChange={setTicketEmployee} />
+                  ) : null}
+                  <div className="implementation-ticket-actions">
+                  {canManageImplementation ? (
+                    <>
+                      <label>
+                        <span className="input-label">Ticket-ID</span>
+                        <input className="input" type="text" inputMode="numeric" pattern="[0-9]+" placeholder="Bijvoorbeeld 12345"
+                          value={existingImplementationTicketId} onChange={event => setExistingImplementationTicketId(event.target.value)}
+                          disabled={!canManageImplementation || implementationTicketBusy || !implementationTicketLoaded || implementationTicketPending} />
+                      </label>
+                      <button type="button" className="secondary-button" onClick={() => void handleImplementationTicket("link")}
+                        disabled={!canManageImplementation || implementationTicketBusy || !implementationTicketLoaded || implementationTicketPending || !/^[0-9]+$/.test(existingImplementationTicketId.trim())}>
+                        {implementationTicketId ? "Ticketkoppeling wijzigen" : "Bestaand ticket koppelen"}
+                      </button>
+                    </>
+                  ) : null}
+                {implementationTicketId && canManageImplementation ? (
+                  <button type="button" className="secondary-button" disabled={implementationTicketBusy || !implementationTicketLoaded || implementationTicketPending}
+                    onClick={() => void handleImplementationTicket("unlink")}>Ticket ontkoppelen</button>
+                ) : null}
+                {implementationTicketPending && canManageImplementation ? (
+                  <button type="button" className="secondary-button" disabled={implementationTicketBusy || !ticketBillingOrder || !ticketEmployee}
+                    onClick={() => void handleImplementationTicket("retry")}>Ticket opnieuw aanmaken</button>
+                ) : null}
+                <button type="button" className="primary-button"
+                  disabled={!ticketBillingOrder || !ticketEmployee || !canManageImplementation || !customerIntakeRelationId || !implementationTicketLoaded || implementationTicketPending || implementationTicketBusy || Boolean(implementationTicketId)}
+                  onClick={() => void handleImplementationTicket()}>
+                  <ClipboardCheck size={16} /> {implementationTicketBusy ? "Aanmaken..." : implementationTicketId ? "Ticket gekoppeld" : "Implementatie ticket aanmaken"}
+                </button>
+                  </div>
+                  {implementationTicketMessage ? <p role="status">{implementationTicketMessage}</p> : null}
+                </div>
+
               </article>
             </div>
           </section>

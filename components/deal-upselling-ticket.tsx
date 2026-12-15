@@ -3,11 +3,14 @@
 import { getImplementationTicketName } from "@/lib/implementation-ticket-name";
 import { useEffect, useState } from "react";
 import type { CreatedModuleOrder } from "@/lib/implementation-order-batch";
+import TicketEmployeeSelect from "@/components/ticket-employee-select";
+import type { TicketEmployee } from "@/lib/implementation-ticket-creation";
 
-type TicketState = { ticketId: string | null; orderId: string | null; pending: boolean; orders: CreatedModuleOrder[]; relationId: number | null };
+type TicketState = { ticketId: string | null; orderId: string | null; pending: boolean; orders: CreatedModuleOrder[]; employees: TicketEmployee[]; relationId: number | null };
 export default function DealUpsellingTicket({ dealId, accepted, canManage, orderRevision }: { dealId: string; accepted: boolean; canManage: boolean; orderRevision: string }) {
   const [state, setState] = useState<TicketState | null>(null);
   const [orderId, setOrderId] = useState("");
+  const [employee, setEmployee] = useState("");
   const [existingTicketId, setExistingTicketId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -22,6 +25,7 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
       if (!response.ok) throw new Error(data.error || "Ticketstatus laden mislukt.");
       if (controller.signal.aborted) return;
       setState(data);
+      setEmployee("");
       setOrderId(current => data.orderId || (data.orders.some((order: CreatedModuleOrder) => order.orderId === current) ? current : data.orders.length === 1 ? data.orders[0].orderId : ""));
     }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
     return () => controller.abort();
@@ -57,17 +61,18 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
   }
 
   async function createTicket() {
-    if (busy || !state) return;
+    if (busy || !state || !canManage || !accepted || !state.relationId || !orderId || !employee) return;
     if (state.pending && !window.confirm("Heb je in Troublefree gecontroleerd dat er geen ticket is aangemaakt? Alleen dan kun je veilig opnieuw proberen.")) return;
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orderId, retryConfirmed: state.pending }) });
+      const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ orderId, employee, retryConfirmed: state.pending }) });
       const data = await response.json();
       if (!response.ok) {
         // Refresh the durable claim after ambiguous failures before allowing another attempt.
         const status = await fetch(endpoint, { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null);
         setState(status);
+        setEmployee(current => status?.employees?.some((option: TicketEmployee) => String(option.id) === current) ? current : "");
         throw new Error(data.error || "Ticket aanmaken mislukt.");
       }
       setState({ ...state, ticketId: data.ticketId, orderId, pending: false });
@@ -98,7 +103,8 @@ export default function DealUpsellingTicket({ dealId, accepted, canManage, order
       {state && !state.orders.length ? <p>Maak eerst de verkooporders hierboven aan. Daarna kun je de verkooporder aan dit ticket koppelen.</p> : null}
       {state?.pending ? <p>Een eerdere ticketaanmaak is nog niet bevestigd. Controleer Troublefree; opnieuw proberen kan na vijf minuten.</p> : null}
       {!accepted ? <p>De klant moet eerst akkoord geven voordat je het ticket kunt aanmaken.</p> : null}
-      <button type="button" className="primary-button" disabled={!canManage || !accepted || !state?.relationId || !orderId || !state || busy} onClick={() => void createTicket()}>{busy ? "Aanmaken..." : state?.pending ? "Ticket opnieuw aanmaken" : "Implementatie ticket aanmaken"}</button>
+      {canManage ? <TicketEmployeeSelect employees={state?.employees ?? []} value={employee} disabled={busy || !state} onChange={setEmployee} /> : null}
+      <button type="button" className="primary-button" disabled={!canManage || !accepted || !state?.relationId || !orderId || !employee || busy} onClick={() => void createTicket()}>{busy ? "Aanmaken..." : state?.pending ? "Ticket opnieuw aanmaken" : "Implementatie ticket aanmaken"}</button>
     </>}
     {state?.ticketId && canManage ? <button type="button" className="secondary-button" disabled={busy} onClick={() => void unlinkTicket()}>Ticket ontkoppelen</button> : null}
     <button type="button" className="secondary-button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Status vernieuwen</button>

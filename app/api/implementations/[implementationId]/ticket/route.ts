@@ -1,4 +1,4 @@
-import { createImplementationTicket, readImplementationTicket } from "@/lib/implementation-ticket-creation";
+import { createImplementationTicket, listTicketEmployees, readImplementationTicket, resolveTicketEmployee } from "@/lib/implementation-ticket-creation";
 import { getImplementationTicketHours } from "@/lib/implementation-ticket-hours";
 import { NextResponse } from "next/server";
 import { requireLocalUser } from "@/lib/local-auth";
@@ -50,7 +50,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     const billingOrder = (typeof selected === "number" || typeof selected === "string" && /^[1-9][0-9]*$/.test(selected)) ? positiveId(selected) : null;
     if (!billingOrder || !orders.some(order => Number(order.orderId) === billingOrder)) return json({ error: orders.length ? "Selecteer een aangemaakte verkooporder van deze implementatie als billing order." : "Maak eerst de verkooporder voor deze implementatie aan." }, 400);
     const result = await createImplementationTicket({
-      key, actorId: actor.user.id, relation, orderId: billingOrder, previousAttempt,
+      key, actorId: actor.user.id, relation, employee: await resolveTicketEmployee(input?.employee), orderId: billingOrder, previousAttempt,
       orderReference: orders.find(order => Number(order.orderId) === billingOrder)?.reference,
       packageName: rows[0]?.package_name,
     });
@@ -89,7 +89,9 @@ export async function GET(request: Request, context: TicketContext) {
       try { return json({ ticketId, ...await getImplementationTicketHours(ticketId) }); }
       catch { return json({ error: "Gewerkte uren zijn niet beschikbaar. Probeer het later opnieuw." }, 502); }
     }
-    return json({ orders: await billingOrders(access.implementation), billingOrder: rows[0]?.payload.billingOrder ?? null, ticketId: rows[0]?.payload.ticketId ?? null, pending: Boolean(rows[0] && !rows[0].payload.ticketId) });
+    const ticketId = rows[0]?.payload.ticketId ?? null;
+    const employees = isProtectedAdminEmail(access.actor.user.email) ? await listTicketEmployees() : [];
+    return json({ orders: await billingOrders(access.implementation), employees, billingOrder: rows[0]?.payload.billingOrder ?? null, ticketId, pending: Boolean(rows[0] && !ticketId) });
   } catch {
     return json({ error: "Gekoppeld implementatieticket laden mislukt." }, 500);
   }

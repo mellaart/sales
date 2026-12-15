@@ -7,10 +7,9 @@ const { PGlite } = require('@electric-sql/pglite');
 test('implementation tickets use server-side IDs, permissions and durable duplicate protection', async () => {
   const db = new PGlite();
   try {
-    await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table deals(id text primary key,smart_trade_relation_id bigint,package_name text); insert into deals select id,123,'Premium' from unnest(array['impl','uncertain','manual','another','billing-options','billing-multiple']) id");
+    await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table profiles(employee_relation_id bigint, full_name text, email text); insert into profiles values (21,'Consultant',null),(null,'Zonder ID',null); create table deals(id text primary key,smart_trade_relation_id bigint,package_name text); insert into deals select id,123,'Premium' from unnest(array['impl','uncertain','manual','another','billing-options','billing-multiple']) id");
     let actor = { ok: true, user: { id: 'admin', email: 'admin@example.test' }, profile: { employee_relation_id: 21 } };
     let implementationId = 'impl';
-    let assignedConsultantId = null;
     let legacyOrderId = '321';
     let calls = [];
     let fail = false;
@@ -24,7 +23,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
       'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
       '@/lib/local-auth': { requireLocalUser: async () => actor },
       '@/lib/local-db': { query: (sql, values) => db.query(sql, values) },
-      '@/lib/local-table': { executeLocalTableQuery: async () => ({ data: implementationId ? { id: implementationId, deal_id: implementationId, assigned_consultant_id: assignedConsultantId, smart_trade_order_id: legacyOrderId } : null }) },
+      '@/lib/local-table': { executeLocalTableQuery: async () => ({ data: implementationId ? { id: implementationId, deal_id: implementationId, smart_trade_order_id: legacyOrderId } : null }) },
       '@/lib/protected-admin': { isProtectedAdminEmail: email => email === 'admin@example.test' },
       '@/lib/smart-trade-pull-test': {
         getSmartTradePullHeaders: () => ({ Authorization: 'test', Company: 'test' }),
@@ -42,21 +41,23 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     const code = ts.transpileModule(fs.readFileSync('app/api/implementations/[implementationId]/ticket/route.ts','utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     const module = { exports: {} };
     new Function('module','exports','require',code)(module,module.exports,name => { assert.ok(name in dependencies); return dependencies[name]; });
-    const post = (body) => module.exports.POST(new Request('https://example.test', { method: 'POST', ...(body ? {body:JSON.stringify(body)} : {}) }), { params: Promise.resolve({ implementationId: 'impl' }) });
+    const post = (body) => module.exports.POST(new Request('https://example.test', { method: 'POST', body: JSON.stringify({ employee: '21', ...body }) }), { params: Promise.resolve({ implementationId: 'impl' }) });
     actor.ok = false; assert.equal((await post()).status,401); actor.ok = true;
     actor.user.email = 'other@example.test'; assert.equal((await post()).status,403); actor.user.email = 'admin@example.test';
     implementationId = null; assert.equal((await post()).status,404); implementationId = 'impl';
-    // No consultant or employee profile is needed to create the ticket.
     assert.equal(calls.length,0);
     legacyOrderId = null; assert.equal((await post()).status,400, 'require an existing order');
     legacyOrderId = '321';
     assert.equal((await post({billingOrder:'999'})).status,400, 'reject another order');
     assert.equal((await post({billingOrder:true})).status,400);
+    for (const employee of [undefined, true, '999', '1e3', '9007199254740992']) {
+      assert.equal((await post({ employee })).status, 400);
+    }
+    assert.equal(calls.length, 0, 'reject missing or unconfigured employees before calling Troublefree');
     const results = await Promise.all([post(),post()]);
     assert.ok(results.some(r => r.status === 200)); assert.equal(calls.length,1);
-    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,name:'Implementatie Smart Trade Premium',description:'Consultancy',labels:[99,100],primaryLabel:100,priority:2,defaultWorkType:17,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100}} } });
+    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,employee:21,name:'Implementatie Smart Trade Premium',description:'Consultancy',labels:[99,100],primaryLabel:100,priority:2,defaultWorkType:17,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100}} } });
     assert.equal((await post()).body.alreadyCreated,true); assert.equal(calls.length,1);
-    assignedConsultantId = 'consultant'; // A configured consultant must also remain unassigned in Troublefree.
     implementationId = 'uncertain'; fail = true;
     assert.equal((await post()).status,502);
     assert.equal((await post()).status,409); assert.equal(calls.length,2);
@@ -68,6 +69,10 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     implementationId = 'manual';
     actor.ok=false; assert.equal((await get()).status,401); assert.equal((await put('555')).status,401); actor.ok=true;
     actor.user.email='other@example.test'; assert.equal((await put('555')).status,403); actor.user.email='admin@example.test';
+    assert.deepEqual((await get()).body.employees.map(({ id, name }) => [Number(id), name]), [[21, 'Consultant']]);
+    actor.user.email = 'other@example.test';
+    assert.deepEqual((await get()).body.employees, []);
+    actor.user.email = 'admin@example.test';
     assert.equal((await get()).body.ticketId,null);
     for (const invalid of [true,0,-1,'','abc','123.5',{},null,'1e3']) assert.equal((await put(invalid)).status,400);
     assert.equal((await put('555')).body.ticketId,'555');
@@ -149,7 +154,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal(calls.at(-1).payload.name,'Implementatie Smart Trade Module 2');
     assert.equal(calls.at(-1).payload.contractOrder,undefined);
     for (const call of calls) {
-      assert.equal(Object.hasOwn(call.payload, 'employee'), false);
+      assert.equal(call.payload.employee, 21);
       assert.deepEqual(call.payload.mainTask.assignedTo, {team:100});
     }
   } finally { await db.close(); }

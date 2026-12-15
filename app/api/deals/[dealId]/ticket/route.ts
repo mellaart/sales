@@ -1,4 +1,4 @@
-import { createImplementationTicket, type ImplementationTicket } from "@/lib/implementation-ticket-creation";
+import { createImplementationTicket, listTicketEmployees, resolveTicketEmployee, type ImplementationTicket } from "@/lib/implementation-ticket-creation";
 import { NextResponse } from "next/server";
 import { requireLocalUser } from "@/lib/local-auth";
 import { executeLocalTableQuery } from "@/lib/local-table";
@@ -34,7 +34,8 @@ export async function GET(request: Request, context: Context) {
   try {
     const state = await load(request, context, false);
     if (state.error) return state.error;
-    return json({ ticketId: state.ticket?.ticketId ?? null, orderId: state.ticket?.orderId ?? null, pending: Boolean(state.ticket && !state.ticket.ticketId), orders: state.orders, relationId: getDealRelationId(state.deal!) });
+    const employees = state.actor && isProtectedAdminEmail(state.actor.user.email) ? await listTicketEmployees() : [];
+    return json({ ticketId: state.ticket?.ticketId ?? null, orderId: state.ticket?.orderId ?? null, pending: Boolean(state.ticket && !state.ticket.ticketId), orders: state.orders, employees, relationId: getDealRelationId(state.deal!) });
   } catch { return json({ error: "Implementatieticket laden mislukt." }, 500); }
 }
 
@@ -52,7 +53,7 @@ export async function POST(request: Request, context: Context) {
     const orderId = positiveId(input?.orderId);
     if (!orderId || !orders!.some(order => positiveId(order.orderId) === orderId)) return json({ error: "Maak eerst de verkooporders van deze deal aan en selecteer de kostenorder." }, 400);
     const result = await createImplementationTicket({
-      key: key!, actorId: actor!.user.id, relation, orderId, previousAttempt: ticket,
+      key: key!, actorId: actor!.user.id, relation, employee: await resolveTicketEmployee(input?.employee), orderId, previousAttempt: ticket,
       orderReference: orders!.find(order => Number(order.orderId) === orderId)?.reference,
       packageName: deal!.package_name,
     });

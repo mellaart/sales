@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import TicketEmployeeSelect from "@/components/ticket-employee-select";
+import type { TicketEmployee } from "@/lib/implementation-ticket-creation";
 
 export default function ImplementationTicketPanel({ implementationId, canManage, onChanged }: { implementationId: string; canManage: boolean; onChanged: () => void }) {
-  const [ticket, setTicket] = useState<{ ticketId: string | null; pending: boolean; orders: Array<{ orderId: string; reference: string }>; billingOrder?: number | null } | null>(null);
+  const [ticket, setTicket] = useState<{ ticketId: string | null; pending: boolean; orders: Array<{ orderId: string; reference: string }>; employees: TicketEmployee[]; billingOrder?: number | null } | null>(null);
   const [billingOrder, setBillingOrder] = useState("");
+  const [employee, setEmployee] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
@@ -18,17 +21,18 @@ export default function ImplementationTicketPanel({ implementationId, canManage,
       if (!controller.signal.aborted) {
         setTicket(data);
         setBillingOrder(data.billingOrder ? String(data.billingOrder) : data.orders?.length === 1 ? data.orders[0].orderId : "");
+        setEmployee("");
       }
     }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
     return () => controller.abort();
   }, [endpoint, revision]);
 
   async function run(unlink: boolean) {
-    if (!canManage || busy || !ticket || ticket.pending || (unlink && !ticket.ticketId)) return;
+    if (!canManage || busy || !ticket || ticket.pending || (unlink ? !ticket.ticketId : !billingOrder || !employee)) return;
     setBusy(true);
     setMessage("");
     try {
-      const response = await fetch(endpoint, { method: unlink ? "DELETE" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(unlink ? { expectedTicketId: ticket.ticketId } : { billingOrder }) });
+      const response = await fetch(endpoint, { method: unlink ? "DELETE" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(unlink ? { expectedTicketId: ticket.ticketId } : { billingOrder, employee }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Ticket verwerken mislukt.");
       setTicket({ ...ticket, ticketId: data.ticketId || null, pending: false, billingOrder: data.billingOrder ?? null });
@@ -49,7 +53,8 @@ export default function ImplementationTicketPanel({ implementationId, canManage,
         {ticket?.orders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}
       </select>
     </label> : ticket.billingOrder ? <p>Billing order: {ticket.billingOrder}</p> : null}
-    {canManage ? <button type="button" className="secondary-button" disabled={busy || !ticket || ticket.pending || (!ticket.ticketId && !billingOrder)} onClick={() => void run(Boolean(ticket?.ticketId))}>
+    {canManage && !ticket?.ticketId ? <TicketEmployeeSelect employees={ticket?.employees ?? []} value={employee} disabled={busy || !ticket || ticket.pending} onChange={setEmployee} /> : null}
+    {canManage ? <button type="button" className="secondary-button" disabled={busy || !ticket || ticket.pending || (!ticket.ticketId && (!billingOrder || !employee))} onClick={() => void run(Boolean(ticket?.ticketId))}>
       {busy ? "Verwerken..." : ticket?.ticketId ? "Ticket ontkoppelen" : "Implementatie ticket aanmaken"}
     </button> : null}
     <button type="button" className="secondary-button" disabled={busy} onClick={() => { setRevision(value => value + 1); onChanged(); }}>Status vernieuwen</button>

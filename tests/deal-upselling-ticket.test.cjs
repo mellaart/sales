@@ -7,7 +7,8 @@ const { PGlite } = require('@electric-sql/pglite');
 test('upselling tickets use the deal relation, confirmed cost order and durable duplicate protection', async () => {
   const db = new PGlite();
   try {
-    await db.exec('create table app_settings(key text primary key,payload jsonb,updated_at timestamptz)');
+    await db.exec('create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table profiles(employee_relation_id bigint, full_name text, email text)');
+    await db.exec("insert into profiles values (21,'Consultant',null)");
     let actor = { ok: true, user: { id: 'admin', email: 'admin@example.test' }, profile: {} };
     let deal = { id: 'deal', accepted_at: '2026-12-01', smart_trade_relation_id: 123, calculator_inputs: { quoteLayout: 'assets-expansion' } };
     const calls = [];
@@ -39,7 +40,7 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     const module = { exports: {} };
     new Function('module', 'exports', 'require', code)(module, module.exports, name => { assert.ok(name in dependencies, name); return dependencies[name]; });
     const context = { params: Promise.resolve({ dealId: 'deal' }) };
-    const post = (body = { orderId: '456' }) => module.exports.POST(new Request('https://example.test', { method: 'POST', body: JSON.stringify(body) }), context);
+    const post = (body = { orderId: '456' }) => module.exports.POST(new Request('https://example.test', { method: 'POST', body: JSON.stringify({ employee: '21', ...body }) }), context);
     const put = ticketId => module.exports.PUT(new Request('https://example.test', { method: 'PUT', body: JSON.stringify({ ticketId }) }), context);
     const get = () => module.exports.GET(new Request('https://example.test'), context);
     actor.ok = false; assert.equal((await get()).status, 401); assert.equal((await post()).status, 401); actor.ok = true;
@@ -77,9 +78,11 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     assert.equal((await get()).body.orders.length, 2);
     for (const orderId of ['999', true, null, {}, '1e3']) assert.equal((await post({ orderId })).status, 400, 'reject arbitrary or invalid orders');
     assert.equal(calls.length, 0);
+    assert.equal((await post({ orderId: '456', employee: undefined })).status, 400);
+    assert.equal((await post({ orderId: '456', employee: '999' })).status, 400);
     const results = await Promise.all([post(), post()]);
     assert.ok(results.some(result => result.status === 201)); assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0], { name: 'Implementatie Smart Trade Module A', description: 'Consultancy', priority: 2, primaryLabel: 100, labels: [99,100], relation: 123, defaultWorkType: 17, billingOrder: 456, mainTask: { name: 'Consultancy', assignedTo: { team: 100 } } });
+    assert.deepEqual(calls[0], { name: 'Implementatie Smart Trade Module A', description: 'Consultancy', priority: 2, primaryLabel: 100, labels: [99,100], relation: 123, employee: 21, defaultWorkType: 17, billingOrder: 456, mainTask: { name: 'Consultancy', assignedTo: { team: 100 } } });
     assert.equal((await get()).body.ticketId, '987'); assert.equal((await get()).body.orderId, '456');
     assert.equal((await post()).body.alreadyCreated, true); assert.equal(calls.length, 1);
     await db.exec("delete from app_settings where key='deal-ticket:deal'");

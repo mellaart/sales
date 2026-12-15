@@ -95,15 +95,23 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     assert.equal(calls[0].body.debtor, 123);
     assert.equal(calls[0].body.employee, 21);
     assert.equal(calls[1].body.billingOrder, 444);
+    assert.equal(calls[1].body.employee, 21);
     assert.equal((await current()).status, 'waiting');
     assert.deepEqual((await current()).orderIds, ['444']);
     assert.equal((await db.query("select smart_trade_order_id from implementations where id='impl'")).rows[0].smart_trade_order_id, '444');
 
     ticketAllowed = true;
+    await db.exec("update profiles set employee_relation_id=null");
+    await reschedule();
+    await worker.processApprovedDeals();
+    assert.match((await current()).message, /medewerker relatie-ID/);
+    assert.equal(calls.length, 2, 'existing order without an employee does not create a ticket');
+    await db.exec("update profiles set employee_relation_id=22");
     await reschedule();
     await worker.processApprovedDeals();
     assert.deepEqual(await current(), { status: 'done', orderIds: ['444'], ticketId: '456', message: undefined });
     assert.equal(calls.length, 3, 'only the rejected ticket is retried');
+    assert.equal(calls[2].body.employee, 22);
     await worker.processApprovedDeals();
     assert.equal(calls.length, 3, 'confirmed work is never repeated');
 

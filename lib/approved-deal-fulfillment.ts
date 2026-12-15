@@ -110,7 +110,7 @@ async function fulfill(job: Job): Promise<DealFulfillmentStatus> {
   if (getDealRelationId(current) !== relation) return waiting("De klantrelatie is gewijzigd. Controleer de verkooporder voordat het ticket wordt aangemaakt.", orders);
   try {
     const ticket = await createImplementationTicket({
-      key: linked.key, actorId: job.actorId, relation, orderId: Number(billingOrder.orderId),
+      key: linked.key, actorId: job.actorId, relation, employee: current.employee_relation_id, orderId: Number(billingOrder.orderId),
       orderReference: billingOrder.reference, packageName: deal.package_name,
     });
     if ("error" in ticket) return waiting(ticket.error, orders);

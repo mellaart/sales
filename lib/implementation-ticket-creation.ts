@@ -9,6 +9,28 @@ export type ImplementationTicket = {
   attemptedAt?: string;
 };
 
+export type TicketEmployee = { id: number; name: string };
+
+export async function listTicketEmployees() {
+  const { rows } = await query<TicketEmployee>(
+    `select employee_relation_id as id,
+            coalesce(min(nullif(trim(full_name), '')), min(nullif(email, '')), employee_relation_id::text) as name
+     from public.profiles where employee_relation_id between 1 and 9007199254740991
+     group by employee_relation_id order by name, id`,
+  );
+  return rows;
+}
+
+export async function resolveTicketEmployee(value: unknown) {
+  if (typeof value !== "number" && (typeof value !== "string" || !/^[1-9][0-9]*$/.test(value))) return null;
+  const id = Number(value);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const { rows } = await query(
+    "select 1 from public.profiles where employee_relation_id = $1 limit 1", [id],
+  );
+  return rows.length ? id : null;
+}
+
 export async function readImplementationTicket(dealId: string, implementationId?: string | null) {
   const dealKey = `deal-ticket:${dealId}`;
   const legacyKey = implementationId ? `implementation-ticket:${implementationId}` : dealKey;
@@ -24,12 +46,16 @@ export async function createImplementationTicket(input: {
   key: string;
   actorId: string;
   relation: number;
+  employee: number | null;
   orderId: number;
   orderReference?: string;
   packageName?: string | null;
   previousAttempt?: ImplementationTicket;
 }): Promise<{ error: string; status: number } | { ticketId: string; orderId: string; billingOrder: number }> {
-  const { key, actorId, relation, orderId, previousAttempt } = input;
+  const { key, actorId, relation, employee, orderId, previousAttempt } = input;
+  if (!employee || !Number.isSafeInteger(employee) || employee < 0) {
+    return { error: "Selecteer een medewerker met een medewerker relatie-ID in Admin.", status: 400 };
+  }
   const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });
   const order = { orderId: String(orderId), billingOrder: orderId };
   const claimPayload = JSON.stringify({
@@ -47,7 +73,7 @@ export async function createImplementationTicket(input: {
     body: JSON.stringify({
       name: getImplementationTicketName(input.orderReference, input.packageName),
       description: "Consultancy", priority: 2, primaryLabel: 100, labels: [99, 100],
-      relation, defaultWorkType: 17, billingOrder: orderId,
+      relation, employee, defaultWorkType: 17, billingOrder: orderId,
       mainTask: { name: "Consultancy", assignedTo: { team: 100 } },
     }),
   });

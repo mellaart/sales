@@ -2458,7 +2458,9 @@ export default function ImplementationEditor({ implementationId }: { implementat
           </div>
         </header>
 
-        <ImplementationTicketPanel key={implementation.id} implementationId={implementation.id} canManage={canManageImplementation} onChanged={() => setTicketRevision(value => value + 1)} />
+        <ImplementationTicketPanel key={implementation.id} implementationId={implementation.id}
+          assignedConsultantId={implementation.assigned_consultant_id} canManage={canManageImplementation}
+          onChanged={() => setTicketRevision(value => value + 1)} />
         <ImplementationBudgetPanel key={`budgetOpen:${user?.id}:${ticketRevision}`} implementationId={implementation.id} canEdit={canEdit} approvals={implementationCustomerWorkApprovals}
           items={selectedEstimateItems([...configuredImplementationTasks, ...configuredImplementationItems], implementationItemProgress, pricingConfig)} />
         <section className="kpi-grid">

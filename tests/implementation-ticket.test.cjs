@@ -7,9 +7,10 @@ const { PGlite } = require('@electric-sql/pglite');
 test('implementation tickets use server-side IDs, permissions and durable duplicate protection', async () => {
   const db = new PGlite();
   try {
-    await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table profiles(employee_relation_id bigint, full_name text, email text); insert into profiles values (21,'Consultant',null),(null,'Zonder ID',null); create table deals(id text primary key,smart_trade_relation_id bigint,package_name text); insert into deals select id,123,'Premium' from unnest(array['impl','uncertain','manual','another','billing-options','billing-multiple']) id");
+    await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table profiles(employee_relation_id bigint, full_name text, email text); insert into profiles values (21,'Consultant',null),(null,'Zonder ID',null); create table deals(id text primary key,smart_trade_relation_id bigint,package_name text); insert into deals select id,123,'Premium' from unnest(array['impl','uncertain','manual','another','billing-options','billing-multiple','unassigned','unassigned-with-selection']) id");
     let actor = { ok: true, user: { id: 'admin', email: 'admin@example.test' }, profile: { employee_relation_id: 21 } };
     let implementationId = 'impl';
+    let assignedConsultantId = 'consultant';
     let legacyOrderId = '321';
     let calls = [];
     let fail = false;
@@ -23,7 +24,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
       'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
       '@/lib/local-auth': { requireLocalUser: async () => actor },
       '@/lib/local-db': { query: (sql, values) => db.query(sql, values) },
-      '@/lib/local-table': { executeLocalTableQuery: async () => ({ data: implementationId ? { id: implementationId, deal_id: implementationId, smart_trade_order_id: legacyOrderId } : null }) },
+      '@/lib/local-table': { executeLocalTableQuery: async () => ({ data: implementationId ? { id: implementationId, deal_id: implementationId, assigned_consultant_id: assignedConsultantId, smart_trade_order_id: legacyOrderId } : null }) },
       '@/lib/protected-admin': { isProtectedAdminEmail: email => email === 'admin@example.test' },
       '@/lib/smart-trade-pull-test': {
         getSmartTradePullHeaders: () => ({ Authorization: 'test', Company: 'test' }),
@@ -157,5 +158,17 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
       assert.equal(call.payload.employee, 21);
       assert.deepEqual(call.payload.mainTask.assignedTo, {team:100});
     }
+
+    assignedConsultantId = null;
+    implementationId = 'unassigned';
+    legacyOrderId = '321';
+    assert.equal((await get()).body.employeeRequired, false);
+    assert.deepEqual((await get()).body.employees, []);
+    assert.equal((await post({ employee: undefined })).status, 200);
+    assert.equal(Object.hasOwn(calls.at(-1).payload, 'employee'), false);
+    assert.deepEqual(calls.at(-1).payload.mainTask.assignedTo, {team:100});
+    implementationId = 'unassigned-with-selection';
+    assert.equal((await post({ employee: '21' })).status, 200);
+    assert.equal(Object.hasOwn(calls.at(-1).payload, 'employee'), false);
   } finally { await db.close(); }
 });

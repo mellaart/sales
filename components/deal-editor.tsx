@@ -374,6 +374,8 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const [ticketBillingOrder, setTicketBillingOrder] = useState("");
   const [ticketEmployees, setTicketEmployees] = useState<TicketEmployee[]>([]);
   const [ticketEmployee, setTicketEmployee] = useState("");
+  const [ticketEmployeeRequired, setTicketEmployeeRequired] = useState(true);
+  const ticketEmployeeReady = !ticketEmployeeRequired || Boolean(ticketEmployee);
   const [implementationTicketPending, setImplementationTicketPending] = useState(false);
 
   useEffect(() => {
@@ -394,6 +396,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
         if (controller.signal.aborted) return;
         setTicketBillingOrders(data.orders ?? []);
         setTicketEmployees(data.employees ?? []);
+        setTicketEmployeeRequired(data.employeeRequired !== false);
         setTicketBillingOrder(data.billingOrder ? String(data.billingOrder) : data.orders?.length === 1 ? data.orders[0].orderId : "");
         setImplementationTicketId(data.ticketId || "");
         setImplementationTicketPending(Boolean(data.pending));
@@ -404,7 +407,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       }
     })();
     return () => controller.abort();
-  }, [implementation?.id, implementation?.smart_trade_order_id]);
+  }, [implementation?.id, implementation?.smart_trade_order_id, implementation?.assigned_consultant_id]);
   const [createdImplementationOrders, setCreatedImplementationOrders] = useState<CreatedModuleOrder[]>([]);
   const [implementationOrdersPending, setImplementationOrdersPending] = useState(false);
   const [implementationOrderPreview, setImplementationOrderPreview] = useState<ImplementationOrderResponse | null>(null);
@@ -1053,7 +1056,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
 
   async function handleImplementationTicket(mode: "create" | "link" | "retry" | "unlink" = "create") {
     if (!implementation || !canManageImplementation || !implementationTicketLoaded || (implementationTicketPending && mode !== "retry") || implementationTicketBusy) return;
-    if ((mode === "create" || mode === "retry") && (!ticketBillingOrder || !ticketEmployee)) return;
+    if ((mode === "create" || mode === "retry") && (!ticketBillingOrder || !ticketEmployeeReady)) return;
     if (mode === "retry" && !window.confirm("Heb je in Troublefree gecontroleerd dat er geen implementatieticket is aangemaakt? Alleen dan kun je veilig opnieuw proberen.")) return;
     setImplementationTicketBusy(true);
     setImplementationTicketMessage("");
@@ -2971,10 +2974,10 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                       {ticketBillingOrders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}
                     </select>
                   </label> : null}
-                  {canManageImplementation && !implementationTicketId ? (
+                  {canManageImplementation && implementationTicketLoaded && !implementationTicketId ? ticketEmployeeRequired ? (
                     <TicketEmployeeSelect employees={ticketEmployees} value={ticketEmployee}
                       disabled={implementationTicketBusy || !implementationTicketLoaded} onChange={setTicketEmployee} />
-                  ) : null}
+                  ) : <p>Er is nog geen implementatieconsultant toegewezen. Het ticket wordt zonder medewerker aangemaakt.</p> : null}
                   <div className="implementation-ticket-actions">
                   {canManageImplementation ? (
                     <>
@@ -2995,11 +2998,11 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                     onClick={() => void handleImplementationTicket("unlink")}>Ticket ontkoppelen</button>
                 ) : null}
                 {implementationTicketPending && canManageImplementation ? (
-                  <button type="button" className="secondary-button" disabled={implementationTicketBusy || !ticketBillingOrder || !ticketEmployee}
+                  <button type="button" className="secondary-button" disabled={implementationTicketBusy || !ticketBillingOrder || !ticketEmployeeReady}
                     onClick={() => void handleImplementationTicket("retry")}>Ticket opnieuw aanmaken</button>
                 ) : null}
                 <button type="button" className="primary-button"
-                  disabled={!ticketBillingOrder || !ticketEmployee || !canManageImplementation || !customerIntakeRelationId || !implementationTicketLoaded || implementationTicketPending || implementationTicketBusy || Boolean(implementationTicketId)}
+                  disabled={!ticketBillingOrder || !ticketEmployeeReady || !canManageImplementation || !customerIntakeRelationId || !implementationTicketLoaded || implementationTicketPending || implementationTicketBusy || Boolean(implementationTicketId)}
                   onClick={() => void handleImplementationTicket()}>
                   <ClipboardCheck size={16} /> {implementationTicketBusy ? "Aanmaken..." : implementationTicketId ? "Ticket gekoppeld" : "Implementatie ticket aanmaken"}
                 </button>

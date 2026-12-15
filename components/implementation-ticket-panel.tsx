@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import TicketEmployeeSelect from "@/components/ticket-employee-select";
 import type { TicketEmployee } from "@/lib/implementation-ticket-creation";
 
-export default function ImplementationTicketPanel({ implementationId, canManage, onChanged }: { implementationId: string; canManage: boolean; onChanged: () => void }) {
-  const [ticket, setTicket] = useState<{ ticketId: string | null; pending: boolean; orders: Array<{ orderId: string; reference: string }>; employees: TicketEmployee[]; billingOrder?: number | null } | null>(null);
+export default function ImplementationTicketPanel({ implementationId, assignedConsultantId, canManage, onChanged }: {
+  implementationId: string; assignedConsultantId?: string | null; canManage: boolean; onChanged: () => void;
+}) {
+  const [ticket, setTicket] = useState<{ ticketId: string | null; pending: boolean; orders: Array<{ orderId: string; reference: string }>; employeeRequired: boolean; employees: TicketEmployee[]; billingOrder?: number | null } | null>(null);
   const [billingOrder, setBillingOrder] = useState("");
   const [employee, setEmployee] = useState("");
   const [busy, setBusy] = useState(false);
@@ -25,10 +27,12 @@ export default function ImplementationTicketPanel({ implementationId, canManage,
       }
     }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
     return () => controller.abort();
-  }, [endpoint, revision]);
+  }, [endpoint, assignedConsultantId, revision]);
+
+  const canCreate = Boolean(ticket && billingOrder && (!ticket.employeeRequired || employee));
 
   async function run(unlink: boolean) {
-    if (!canManage || busy || !ticket || ticket.pending || (unlink ? !ticket.ticketId : !billingOrder || !employee)) return;
+    if (!canManage || busy || !ticket || ticket.pending || (unlink ? !ticket.ticketId : !canCreate)) return;
     setBusy(true);
     setMessage("");
     try {
@@ -53,8 +57,10 @@ export default function ImplementationTicketPanel({ implementationId, canManage,
         {ticket?.orders.map(order => <option key={order.orderId} value={order.orderId}>{order.orderId} — {order.reference}</option>)}
       </select>
     </label> : ticket.billingOrder ? <p>Billing order: {ticket.billingOrder}</p> : null}
-    {canManage && !ticket?.ticketId ? <TicketEmployeeSelect employees={ticket?.employees ?? []} value={employee} disabled={busy || !ticket || ticket.pending} onChange={setEmployee} /> : null}
-    {canManage ? <button type="button" className="secondary-button" disabled={busy || !ticket || ticket.pending || (!ticket.ticketId && (!billingOrder || !employee))} onClick={() => void run(Boolean(ticket?.ticketId))}>
+    {canManage && ticket && !ticket.ticketId ? ticket.employeeRequired ? (
+      <TicketEmployeeSelect employees={ticket.employees} value={employee} disabled={busy || ticket.pending} onChange={setEmployee} />
+    ) : <p>Er is nog geen implementatieconsultant toegewezen. Het ticket wordt zonder medewerker aangemaakt.</p> : null}
+    {canManage ? <button type="button" className="secondary-button" disabled={busy || !ticket || ticket.pending || (!ticket.ticketId && !canCreate)} onClick={() => void run(Boolean(ticket?.ticketId))}>
       {busy ? "Verwerken..." : ticket?.ticketId ? "Ticket ontkoppelen" : "Implementatie ticket aanmaken"}
     </button> : null}
     <button type="button" className="secondary-button" disabled={busy} onClick={() => { setRevision(value => value + 1); onChanged(); }}>Status vernieuwen</button>

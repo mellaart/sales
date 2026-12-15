@@ -8,11 +8,16 @@ import { createImplementationTicket, readImplementationTicket } from "@/lib/impl
 import { createId, query } from "@/lib/local-db";
 import { readStoredPricingConfig } from "@/lib/price-settings-storage";
 import { PROTECTED_ADMIN_EMAILS } from "@/lib/protected-admin";
+import { isAssetQuoteLayout } from "@/lib/quote-layouts";
 
 type Job = { dealId: string; actorId: string; approvalId: string; tokenVersion: number; acceptedAt: string; snapshotHash: string };
 type Deal = Parameters<typeof snapshotHashFromDeal>[0] & {
+  calculator_inputs: { quoteLayout?: unknown } | null;
   smart_trade_relation_id: number | null;
   employee_relation_id: number | null;
+  has_implementation_or_intake: boolean;
+  assigned_consultant_id: string | null;
+  consultant_employee_relation_id: number | null;
 };
 type Implementation = { id: string; smart_trade_order_id: string | null; smart_trade_order_pending_at: string | null };
 type OrderBatch = { status?: string; orders?: CreatedModuleOrder[]; orderId?: string | null; relationId?: number };
@@ -27,8 +32,12 @@ async function loadApprovedDeal(job: Job) {
         (select employee_relation_id from public.profiles where id = $3 and employee_relation_id > 0),
         (select employee_relation_id from public.profiles where id = d.user_id and employee_relation_id > 0),
         (select employee_relation_id from public.profiles where lower(email) = $4 and employee_relation_id > 0 limit 1)
-      ) as employee_relation_id
+      ) as employee_relation_id,
+      (i.id is not null or exists (select 1 from public.customer_intakes where deal_id=d.id)) as has_implementation_or_intake,
+      i.assigned_consultant_id, consultant.employee_relation_id as consultant_employee_relation_id
      from public.deals d join public.deal_approvals a on a.deal_id=d.id
+     left join public.implementations i on i.deal_id=d.id
+     left join public.profiles consultant on consultant.id=i.assigned_consultant_id
      where d.id=$1 and date_trunc('milliseconds', d.accepted_at)=$2::timestamptz
        and a.id=$5 and a.token_version=$6 and a.status='accepted' and a.snapshot_hash=$7
        and date_trunc('milliseconds', a.accepted_at)=$2::timestamptz`,
@@ -108,9 +117,13 @@ async function fulfill(job: Job): Promise<DealFulfillmentStatus> {
   const current = await loadApprovedDeal(job);
   if (!current) return { ...stale, orderIds };
   if (getDealRelationId(current) !== relation) return waiting("De klantrelatie is gewijzigd. Controleer de verkooporder voordat het ticket wordt aangemaakt.", orders);
+  let ticketEmployee: number | null | undefined = current.employee_relation_id;
+  if (current.has_implementation_or_intake && !isAssetQuoteLayout(current.calculator_inputs?.quoteLayout)) {
+    ticketEmployee = current.assigned_consultant_id ? current.consultant_employee_relation_id : undefined;
+  }
   try {
     const ticket = await createImplementationTicket({
-      key: linked.key, actorId: job.actorId, relation, employee: current.employee_relation_id, orderId: Number(billingOrder.orderId),
+      key: linked.key, actorId: job.actorId, relation, employee: ticketEmployee, orderId: Number(billingOrder.orderId),
       orderReference: billingOrder.reference, packageName: deal.package_name,
     });
     if ("error" in ticket) return waiting(ticket.error, orders);

@@ -14,7 +14,8 @@ const positiveId = (value: unknown) => {
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
-type TicketImplementation = { id: string; deal_id: string; package_name?: string | null; smart_trade_order_id?: string | null; smart_trade_order_pending_at?: string | null };
+type TicketImplementation = { id: string; deal_id: string; assigned_consultant_id: string | null; package_name?: string | null; smart_trade_order_id?: string | null; smart_trade_order_pending_at?: string | null };
+const ticketImplementationColumns = "id,deal_id,assigned_consultant_id,package_name,smart_trade_order_id,smart_trade_order_pending_at";
 async function billingOrders(implementation: TicketImplementation) {
   const { rows } = await query<{ payload: { status?: string; orders?: Array<{ orderId: string; reference: string }>; orderId?: string } }>("select payload from public.app_settings where key=$1", [`deal-order:${implementation.deal_id}`]);
   const batch = rows[0]?.payload;
@@ -30,7 +31,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     if (!isProtectedAdminEmail(actor.user.email)) return json({ error: "Je hebt geen rechten om het implementatieticket aan te maken." }, 403);
     const { implementationId } = await context.params;
     const access = await executeLocalTableQuery({
-      table: "implementations", action: "select", select: "id,deal_id,package_name,smart_trade_order_id,smart_trade_order_pending_at",
+      table: "implementations", action: "select", select: ticketImplementationColumns,
       filters: [{ column: "id", op: "eq", value: implementationId }], maybeSingle: true,
     }, { user: actor.user, profile: actor.profile });
     const implementation = access.data as TicketImplementation | null;
@@ -49,8 +50,9 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     const selected = input?.billingOrder ?? (orders.length === 1 ? orders[0].orderId : null);
     const billingOrder = (typeof selected === "number" || typeof selected === "string" && /^[1-9][0-9]*$/.test(selected)) ? positiveId(selected) : null;
     if (!billingOrder || !orders.some(order => Number(order.orderId) === billingOrder)) return json({ error: orders.length ? "Selecteer een aangemaakte verkooporder van deze implementatie als billing order." : "Maak eerst de verkooporder voor deze implementatie aan." }, 400);
+    const employee = implementation.assigned_consultant_id ? await resolveTicketEmployee(input?.employee) : undefined;
     const result = await createImplementationTicket({
-      key, actorId: actor.user.id, relation, employee: await resolveTicketEmployee(input?.employee), orderId: billingOrder, previousAttempt,
+      key, actorId: actor.user.id, relation, employee, orderId: billingOrder, previousAttempt,
       orderReference: orders.find(order => Number(order.orderId) === billingOrder)?.reference,
       packageName: rows[0]?.package_name,
     });
@@ -69,7 +71,7 @@ async function ticketAccess(request: Request, context: TicketContext, write: boo
   if (write && !isProtectedAdminEmail(actor.user.email)) return { ok: false, status: 403, error: "Je hebt geen rechten om een implementatieticket te koppelen." } as const;
   const { implementationId } = await context.params;
   const result = await executeLocalTableQuery({
-    table: "implementations", action: "select", select: "id,deal_id,package_name,smart_trade_order_id,smart_trade_order_pending_at",
+    table: "implementations", action: "select", select: ticketImplementationColumns,
     filters: [{ column: "id", op: "eq", value: implementationId }], maybeSingle: true,
   }, { user: actor.user, profile: actor.profile });
   const implementation = result.data as TicketImplementation | null;
@@ -90,8 +92,9 @@ export async function GET(request: Request, context: TicketContext) {
       catch { return json({ error: "Gewerkte uren zijn niet beschikbaar. Probeer het later opnieuw." }, 502); }
     }
     const ticketId = rows[0]?.payload.ticketId ?? null;
-    const employees = isProtectedAdminEmail(access.actor.user.email) ? await listTicketEmployees() : [];
-    return json({ orders: await billingOrders(access.implementation), employees, billingOrder: rows[0]?.payload.billingOrder ?? null, ticketId, pending: Boolean(rows[0] && !ticketId) });
+    const employeeRequired = Boolean(access.implementation.assigned_consultant_id);
+    const employees = employeeRequired && isProtectedAdminEmail(access.actor.user.email) ? await listTicketEmployees() : [];
+    return json({ orders: await billingOrders(access.implementation), employeeRequired, employees, billingOrder: rows[0]?.payload.billingOrder ?? null, ticketId, pending: Boolean(rows[0] && !ticketId) });
   } catch {
     return json({ error: "Gekoppeld implementatieticket laden mislukt." }, 500);
   }

@@ -46,10 +46,11 @@ test('approved deals wait for a relation, create orders before the ticket, and s
       create table deals(id text primary key, user_id text, accepted_at timestamptz, smart_trade_relation_id int,
         package_name text, implementation_total int, calculator_inputs jsonb, modules jsonb);
       create table deal_approvals(id text primary key, deal_id text, token_version int, status text, accepted_at timestamptz, snapshot_hash text);
-      create table implementations(id text primary key, deal_id text, smart_trade_order_id text, smart_trade_order_pending_at timestamptz,
+      create table customer_intakes(deal_id text);
+      create table implementations(id text primary key, deal_id text, assigned_consultant_id text, smart_trade_order_id text, smart_trade_order_pending_at timestamptz,
         smart_trade_order_created_at timestamptz, updated_at timestamptz, progress jsonb);
-      insert into profiles values ('consultant','consultant@example.test',21);
-      insert into deals values ('deal','consultant','2026-12-15T10:00:00.123456Z',null,'Premium',100,'{}','[]');
+      insert into profiles values ('sales','sales@example.test',21), ('consultant','consultant@example.test',null);
+      insert into deals values ('deal','sales','2026-12-15T10:00:00.123456Z',null,'Premium',100,'{}','[]');
       insert into deal_approvals values ('approval','deal',1,'accepted','2026-12-15T10:00:00.123456Z','100');
       insert into implementations(id,deal_id) values ('impl','deal');
     `);
@@ -78,11 +79,12 @@ test('approved deals wait for a relation, create orders before the ticket, and s
       '@/lib/local-db': dbApi,
       '@/lib/price-settings-storage': { readStoredPricingConfig: async () => ({ pricingConfig: { modules: [], packages: [] } }) },
       '@/lib/protected-admin': { PROTECTED_ADMIN_EMAILS: ['admin@example.test'] },
+      '@/lib/quote-layouts': load('lib/quote-layouts.ts'),
     });
     const approval = (await db.query('select * from deal_approvals')).rows[0];
     const reschedule = () => db.exec("update app_settings set updated_at=now()-interval '6 minutes' where key like 'deal-fulfillment:%'");
     const current = () => queue.getDealFulfillmentStatus('deal');
-    await db.transaction(tx => queue.queueDealFulfillment(tx, approval, 'consultant'));
+    await db.transaction(tx => queue.queueDealFulfillment(tx, approval, 'sales'));
     assert.equal((await current()).status, 'queued');
     await worker.processApprovedDeals({ approvalId: 'approval' });
     assert.match((await current()).message, /klantrelatie/);
@@ -95,18 +97,18 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     assert.equal(calls[0].body.debtor, 123);
     assert.equal(calls[0].body.employee, 21);
     assert.equal(calls[1].body.billingOrder, 444);
-    assert.equal(calls[1].body.employee, 21);
+    assert.equal(Object.hasOwn(calls[1].body, 'employee'), false, 'new implementation without an assigned consultant creates an unassigned ticket');
     assert.equal((await current()).status, 'waiting');
     assert.deepEqual((await current()).orderIds, ['444']);
     assert.equal((await db.query("select smart_trade_order_id from implementations where id='impl'")).rows[0].smart_trade_order_id, '444');
 
     ticketAllowed = true;
-    await db.exec("update profiles set employee_relation_id=null");
+    await db.exec("update implementations set assigned_consultant_id='consultant'");
     await reschedule();
     await worker.processApprovedDeals();
     assert.match((await current()).message, /medewerker relatie-ID/);
-    assert.equal(calls.length, 2, 'existing order without an employee does not create a ticket');
-    await db.exec("update profiles set employee_relation_id=22");
+    assert.equal(calls.length, 2, 'an assigned consultant without an employee ID waits for configuration');
+    await db.exec("update profiles set employee_relation_id=22 where id='consultant'");
     await reschedule();
     await worker.processApprovedDeals();
     assert.deepEqual(await current(), { status: 'done', orderIds: ['444'], ticketId: '456', message: undefined });

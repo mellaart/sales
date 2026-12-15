@@ -46,14 +46,14 @@ export async function createImplementationTicket(input: {
   key: string;
   actorId: string;
   relation: number;
-  employee: number | null;
+  employee: number | null | undefined;
   orderId: number;
   orderReference?: string;
   packageName?: string | null;
   previousAttempt?: ImplementationTicket;
 }): Promise<{ error: string; status: number } | { ticketId: string; orderId: string; billingOrder: number }> {
   const { key, actorId, relation, employee, orderId, previousAttempt } = input;
-  if (!employee || !Number.isSafeInteger(employee) || employee < 0) {
+  if (employee !== undefined && (employee === null || !Number.isSafeInteger(employee) || employee <= 0)) {
     return { error: "Selecteer een medewerker met een medewerker relatie-ID in Admin.", status: 400 };
   }
   const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });

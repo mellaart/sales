@@ -123,7 +123,7 @@ async function fulfill(job: Job): Promise<DealFulfillmentStatus> {
   }
   try {
     const ticket = await createImplementationTicket({
-      key: linked.key, actorId: job.actorId, relation, employee: ticketEmployee, orderId: Number(billingOrder.orderId),
+      key: linked.key, dealId: deal.id, actorId: job.actorId, relation, employee: ticketEmployee, orderId: Number(billingOrder.orderId),
       orderReference: billingOrder.reference, packageName: deal.package_name,
     });
     if ("error" in ticket) return waiting(ticket.error, orders);

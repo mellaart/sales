@@ -75,6 +75,7 @@ test('approved deals wait for a relation, create orders before the ticket, and s
       '@/lib/implementation-order-batch': load('lib/implementation-order-batch.ts', { '@/lib/local-db': dbApi, '@/lib/smart-trade-pull-test': trade }),
       '@/lib/implementation-ticket-creation': load('lib/implementation-ticket-creation.ts', {
         '@/lib/local-db': dbApi, '@/lib/smart-trade-pull-test': trade, '@/lib/implementation-ticket-name': load('lib/implementation-ticket-name.ts'),
+        '@/lib/implementation-order': load('lib/implementation-order.ts'),
       }),
       '@/lib/local-db': dbApi,
       '@/lib/price-settings-storage': { readStoredPricingConfig: async () => ({ pricingConfig: { modules: [], packages: [] } }) },
@@ -97,6 +98,7 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     assert.equal(calls[0].body.debtor, 123);
     assert.equal(calls[0].body.employee, 21);
     assert.equal(calls[1].body.billingOrder, 444);
+    assert.equal(calls[1].body.mainTask.assignedTo.team, 5);
     assert.equal(Object.hasOwn(calls[1].body, 'employee'), false, 'new implementation without an assigned consultant creates an unassigned ticket');
     assert.equal((await current()).status, 'waiting');
     assert.deepEqual((await current()).orderIds, ['444']);
@@ -122,5 +124,16 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     await worker.processApprovedDeals();
     assert.deepEqual((await db.query("select payload->>'status' as status from app_settings where key='deal-fulfillment:approval:2'")).rows, [{ status: 'stale' }]);
     assert.equal(calls.length, 3, 'changed offers do not generate external orders');
+
+    await db.exec("delete from app_settings where key in ('deal-order:deal','deal-ticket:deal'); update implementations set smart_trade_order_id=null; update deal_approvals set token_version=3, snapshot_hash='100'");
+    await db.query("update deals set implementation_total=100, calculator_inputs=$1", [JSON.stringify({
+      quoteLayout: 'miscellaneous',
+      assetsExpansion: { lines: [{ group: 'Diversen', cadence: 'once', miscellaneousKind: 'development', quantity: 1, label: 'Koppeling op maat', amount: 100 }] },
+    })]);
+    await db.transaction(tx => queue.queueDealFulfillment(tx, { ...approval, token_version: 3 }, 'sales'));
+    await worker.processApprovedDeals();
+    assert.equal(calls.length, 5);
+    assert.equal(calls[3].body.lines[0].article, 390);
+    assert.equal(calls[4].body.mainTask.assignedTo.team, 1);
   } finally { await db.close(); }
 });

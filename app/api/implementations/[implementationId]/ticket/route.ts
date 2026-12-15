@@ -52,7 +52,7 @@ export async function POST(request: Request, context: { params: Promise<{ implem
     if (!billingOrder || !orders.some(order => Number(order.orderId) === billingOrder)) return json({ error: orders.length ? "Selecteer een aangemaakte verkooporder van deze implementatie als billing order." : "Maak eerst de verkooporder voor deze implementatie aan." }, 400);
     const employee = implementation.assigned_consultant_id ? await resolveTicketEmployee(input?.employee) : undefined;
     const result = await createImplementationTicket({
-      key, actorId: actor.user.id, relation, employee, orderId: billingOrder, previousAttempt,
+      key, dealId: implementation.deal_id, actorId: actor.user.id, relation, employee, orderId: billingOrder, previousAttempt,
       orderReference: orders.find(order => Number(order.orderId) === billingOrder)?.reference,
       packageName: rows[0]?.package_name,
     });

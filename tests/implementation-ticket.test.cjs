@@ -4,10 +4,17 @@ const fs = require('node:fs');
 const ts = require('typescript');
 const { PGlite } = require('@electric-sql/pglite');
 
+function loadOrderModule() {
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync('lib/implementation-order.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  new Function('module', 'exports', code)(module, module.exports);
+  return module.exports;
+}
+
 test('implementation tickets use server-side IDs, permissions and durable duplicate protection', async () => {
   const db = new PGlite();
   try {
-    await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table profiles(employee_relation_id bigint, full_name text, email text); insert into profiles values (21,'Consultant',null),(null,'Zonder ID',null); create table deals(id text primary key,smart_trade_relation_id bigint,package_name text); insert into deals select id,123,'Premium' from unnest(array['impl','uncertain','manual','another','billing-options','billing-multiple','unassigned','unassigned-with-selection']) id");
+    await db.exec("create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table profiles(employee_relation_id bigint, full_name text, email text); insert into profiles values (21,'Consultant',null),(null,'Zonder ID',null); create table deals(id text primary key,smart_trade_relation_id bigint,package_name text,calculator_inputs jsonb); insert into deals(id,smart_trade_relation_id,package_name) select id,123,'Premium' from unnest(array['impl','uncertain','manual','another','billing-options','billing-multiple','unassigned','unassigned-with-selection']) id");
     let actor = { ok: true, user: { id: 'admin', email: 'admin@example.test' }, profile: { employee_relation_id: 21 } };
     let implementationId = 'impl';
     let assignedConsultantId = 'consultant';
@@ -20,6 +27,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal(nameModule.exports.getImplementationTicketName('Implementatie (Smart Trade Premium)'), 'Implementatie Smart Trade Premium');
     const dependencies = {
       '@/lib/implementation-ticket-name': nameModule.exports,
+      '@/lib/implementation-order': loadOrderModule(),
       '@/lib/implementation-ticket-hours': { getImplementationTicketHours: async () => ({ workedHours: 12.5, workedDays: 12.5 / 6, hoursPerDay: 6 }) },
       'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
       '@/lib/local-auth': { requireLocalUser: async () => actor },
@@ -57,7 +65,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal(calls.length, 0, 'reject missing or unconfigured employees before calling Troublefree');
     const results = await Promise.all([post(),post()]);
     assert.ok(results.some(r => r.status === 200)); assert.equal(calls.length,1);
-    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,employee:21,name:'Implementatie Smart Trade Premium',description:'Consultancy',labels:[99,100],primaryLabel:100,priority:2,defaultWorkType:17,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:100}} } });
+    assert.deepEqual(calls[0], { url: 'https://my.troublefree.nl/v3/api/ticketing/tickets', method: 'POST', payload: { relation:123,employee:21,name:'Implementatie Smart Trade Premium',description:'Consultancy',labels:[99,100],primaryLabel:100,priority:2,defaultWorkType:17,billingOrder:321,mainTask:{name:'Consultancy',assignedTo:{team:5}} } });
     assert.equal((await post()).body.alreadyCreated,true); assert.equal(calls.length,1);
     implementationId = 'uncertain'; fail = true;
     assert.equal((await post()).status,502);
@@ -148,6 +156,10 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal((await get()).body.billingOrder,700);
     implementationId='billing-multiple';
     batch.orders.push({orderId:'701',reference:'Module 2'});
+    batch.requestedOrders = [
+      { reference: 'Module', lines: [{ article: 782 }] },
+      { reference: 'Module 2', lines: [{ article: 390 }] },
+    ];
     await db.query('insert into app_settings(key,payload) values ($1,$2)', ['deal-order:billing-multiple',JSON.stringify(batch)]);
     assert.equal((await post()).status,400);
     assert.equal((await post({billingOrder:'701'})).status,200);
@@ -156,7 +168,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.equal(calls.at(-1).payload.contractOrder,undefined);
     for (const call of calls) {
       assert.equal(call.payload.employee, 21);
-      assert.deepEqual(call.payload.mainTask.assignedTo, {team:100});
+      assert.deepEqual(call.payload.mainTask.assignedTo, {team: call.payload.billingOrder === 701 ? 1 : 5});
     }
 
     assignedConsultantId = null;
@@ -166,7 +178,7 @@ test('implementation tickets use server-side IDs, permissions and durable duplic
     assert.deepEqual((await get()).body.employees, []);
     assert.equal((await post({ employee: undefined })).status, 200);
     assert.equal(Object.hasOwn(calls.at(-1).payload, 'employee'), false);
-    assert.deepEqual(calls.at(-1).payload.mainTask.assignedTo, {team:100});
+    assert.deepEqual(calls.at(-1).payload.mainTask.assignedTo, {team:5});
     implementationId = 'unassigned-with-selection';
     assert.equal((await post({ employee: '21' })).status, 200);
     assert.equal(Object.hasOwn(calls.at(-1).payload, 'employee'), false);

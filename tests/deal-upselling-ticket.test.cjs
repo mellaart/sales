@@ -9,13 +9,21 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
   try {
     await db.exec('create table app_settings(key text primary key,payload jsonb,updated_at timestamptz); create table profiles(employee_relation_id bigint, full_name text, email text)');
     await db.exec("insert into profiles values (21,'Consultant',null)");
+    await db.exec("create table deals(id text primary key, calculator_inputs jsonb)");
+    await db.query("insert into deals values ($1,$2)", ['deal', JSON.stringify({
+      assetsExpansion: { lines: [{ group: 'Diversen', cadence: 'once', miscellaneousKind: 'development', quantity: 1, label: 'Module B', amount: 40 }] },
+    })]);
     let actor = { ok: true, user: { id: 'admin', email: 'admin@example.test' }, profile: {} };
     let deal = { id: 'deal', accepted_at: '2026-12-01', smart_trade_relation_id: 123, calculator_inputs: { quoteLayout: 'assets-expansion' } };
     const calls = [];
     let fail = false;
     const nameModule = {exports:{}};
     new Function('module','exports',ts.transpileModule(fs.readFileSync('lib/implementation-ticket-name.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(nameModule,nameModule.exports);
+    const orderModule = { exports: {} };
+    const orderCode = ts.transpileModule(fs.readFileSync('lib/implementation-order.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+    new Function('module', 'exports', orderCode)(orderModule, orderModule.exports);
     const dependencies = {
+      '@/lib/implementation-order': orderModule.exports,
       '@/lib/implementation-ticket-name': nameModule.exports,
       'next/server': { NextResponse: { json: (body, init) => ({ body, ...init }) } },
       '@/lib/local-auth': { requireLocalUser: async () => actor },
@@ -82,7 +90,7 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     assert.equal((await post({ orderId: '456', employee: '999' })).status, 400);
     const results = await Promise.all([post(), post()]);
     assert.ok(results.some(result => result.status === 201)); assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0], { name: 'Implementatie Smart Trade Module A', description: 'Consultancy', priority: 2, primaryLabel: 100, labels: [99,100], relation: 123, employee: 21, defaultWorkType: 17, billingOrder: 456, mainTask: { name: 'Consultancy', assignedTo: { team: 100 } } });
+    assert.deepEqual(calls[0], { name: 'Implementatie Smart Trade Module A', description: 'Consultancy', priority: 2, primaryLabel: 100, labels: [99,100], relation: 123, employee: 21, defaultWorkType: 17, billingOrder: 456, mainTask: { name: 'Consultancy', assignedTo: { team: 5 } } });
     assert.equal((await get()).body.ticketId, '987'); assert.equal((await get()).body.orderId, '456');
     assert.equal((await post()).body.alreadyCreated, true); assert.equal(calls.length, 1);
     await db.exec("delete from app_settings where key='deal-ticket:deal'");
@@ -115,7 +123,8 @@ test('upselling tickets use the deal relation, confirmed cost order and durable 
     assert.equal(audit.rows[0].payload.ticketId, '987');
     assert.equal(audit.rows[0].payload.unlinkedBy, 'admin');
     assert.ok(audit.rows[0].payload.unlinkedAt);
-    assert.ok([200,201].includes((await post()).status), 'a fresh ticket can be created after unlink');
+    assert.ok([200,201].includes((await post({ orderId: '457' })).status), 'a fresh ticket can be created after unlink');
+    assert.equal(calls.at(-1).mainTask.assignedTo.team, 1, 'older development order is recognized by its quoted line');
     assert.equal(calls.length, beforeUnlinkCalls + 1);
     await db.query("update app_settings set payload=$2 where key=$1", ['deal-ticket:deal', JSON.stringify({ status: 'pending', attemptedAt: new Date().toISOString() })]);
     assert.equal((await unlink('987')).status, 409, 'never clear a pending creation');

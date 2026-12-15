@@ -1,4 +1,6 @@
 import { getImplementationTicketName } from "@/lib/implementation-ticket-name";
+import { DEVELOPMENT_ARTICLE_ID, getMiscellaneousOrderLines } from "@/lib/implementation-order";
+import type { CreatedModuleOrder, ModuleOrderPayload } from "@/lib/implementation-order-batch";
 import { query } from "@/lib/local-db";
 import { fetchWithSmartTradeTimeout, getSmartTradePullHeaders } from "@/lib/smart-trade-pull-test";
 
@@ -42,8 +44,32 @@ export async function readImplementationTicket(dealId: string, implementationId?
   return { key: saved?.key ?? dealKey, ticket: saved?.payload };
 }
 
+async function getTicketTeam(dealId: string, orderId: number, orderReference?: string) {
+  const { rows } = await query<{
+    calculator_inputs: unknown;
+    batch: {
+      orders?: CreatedModuleOrder[];
+      requestedOrders?: Array<Pick<ModuleOrderPayload, "reference" | "lines">>;
+    } | null;
+  }>(`select d.calculator_inputs, s.payload as batch from public.deals d
+      left join public.app_settings s on s.key=$2 where d.id=$1`, [dealId, `deal-order:${dealId}`]);
+  const deal = rows[0];
+  const orders = deal?.batch?.orders ?? [];
+  const index = orders.findIndex(order => Number(order.orderId) === orderId);
+  const requestedOrder = deal?.batch?.requestedOrders?.[index];
+  if (requestedOrder?.lines?.length && requestedOrder.reference === orders[index]?.reference) {
+    return requestedOrder.lines.some(line => Number(line.article) === DEVELOPMENT_ARTICLE_ID) ? 1 : 5;
+  }
+
+  // Older order records may carry only a reference. Use an unambiguous quoted line.
+  const matchingLines = getMiscellaneousOrderLines(deal?.calculator_inputs)
+    .filter(line => line.description === orderReference?.trim());
+  return matchingLines.length && matchingLines.every(line => line.articleId === DEVELOPMENT_ARTICLE_ID) ? 1 : 5;
+}
+
 export async function createImplementationTicket(input: {
   key: string;
+  dealId: string;
   actorId: string;
   relation: number;
   employee: number | null | undefined;
@@ -56,6 +82,7 @@ export async function createImplementationTicket(input: {
   if (employee !== undefined && (employee === null || !Number.isSafeInteger(employee) || employee <= 0)) {
     return { error: "Selecteer een medewerker met een medewerker relatie-ID in Admin.", status: 400 };
   }
+  const team = await getTicketTeam(input.dealId, orderId, input.orderReference);
   const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });
   const order = { orderId: String(orderId), billingOrder: orderId };
   const claimPayload = JSON.stringify({
@@ -74,7 +101,7 @@ export async function createImplementationTicket(input: {
       name: getImplementationTicketName(input.orderReference, input.packageName),
       description: "Consultancy", priority: 2, primaryLabel: 100, labels: [99, 100],
       relation, employee, defaultWorkType: 17, billingOrder: orderId,
-      mainTask: { name: "Consultancy", assignedTo: { team: 100 } },
+      mainTask: { name: "Consultancy", assignedTo: { team } },
     }),
   });
   if (!response.ok) {

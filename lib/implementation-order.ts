@@ -1,4 +1,5 @@
 export const IMPLEMENTATION_ARTICLE_ID = 782;
+export const DEVELOPMENT_ARTICLE_ID = 390;
 
 export const TRAVEL_ARTICLE_BY_REGION: Readonly<Record<number, number>> = {
   1: 204,
@@ -164,7 +165,7 @@ export function getMiscellaneousOrderLines(calculatorInputs: unknown) {
       || typeof line.label !== "string" || !line.label.trim()
       || (line.miscellaneousKind !== "development" && line.miscellaneousKind !== "consultancy")) return [];
     return [{ description: line.label.trim(), amount: roundCurrency(Math.max(0, finiteNumber(line.amount))),
-      articleId: line.miscellaneousKind === "development" ? 390 : 389 }];
+      articleId: line.miscellaneousKind === "development" ? DEVELOPMENT_ARTICLE_ID : 389 }];
   });
 }
 

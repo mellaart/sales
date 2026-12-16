@@ -49,10 +49,10 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 };
 
 export const APP_TABS: AppTabConfig[] = [
-  { key: "calculator", label: "Calculator", href: "/calculator", pathPrefix: "/calculator" },
+  { key: "calculator", label: "Nieuwe klant", href: "/calculator", pathPrefix: "/calculator" },
   { key: "deals", label: "Deals", href: "/deals", pathPrefix: "/deals" },
   { key: "implementation", label: "Implementatie", href: "/implementatie", pathPrefix: "/implementatie" },
-  { key: "assets", label: "Assets", href: "/assets", pathPrefix: "/assets" },
+  { key: "assets", label: "Offerte", href: "/assets", pathPrefix: "/assets" },
   { key: "worldline", label: "Pin", href: "/worldline", pathPrefix: "/worldline" },
   { key: "ccv", label: "CCV", href: "/ccv", pathPrefix: "/ccv" },
   { key: "testen", label: "Testen", href: "/testen", pathPrefix: "/testen" },

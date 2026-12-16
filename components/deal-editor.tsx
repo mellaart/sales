@@ -421,6 +421,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const [acceptedAt, setAcceptedAt] = useState<string | null>(null);
   const [acceptedByName, setAcceptedByName] = useState("");
   const isManualApproval = acceptedByName.startsWith("Handmatig akkoord vastgelegd door ");
+  const [previousApproval, setPreviousApproval] = useState<DealApprovalSummary | null>(null);
   const [fulfillment, setFulfillment] = useState<DealFulfillmentStatus | null>(null);
   const [acceptedByEmail, setAcceptedByEmail] = useState("");
   const [manualApprovalBusy, setManualApprovalBusy] = useState(false);
@@ -479,29 +480,31 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
     || (dealOwnerId === user?.id ? currentSalesPhone : "");
 
   useEffect(() => {
-    if (!acceptedAt) {
-      setFulfillment(null);
-      return;
-    }
+    if (!acceptedAt) setFulfillment(null);
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     async function loadFulfillment() {
       try {
         const response = await fetch(`/api/deal-approvals?dealId=${encodeURIComponent(dealId)}`, { cache: "no-store" });
         if (response.ok && active) {
-          const result = await response.json();
+          const result = await response.json() as { approval?: DealApprovalSummary | null; fulfillment?: DealFulfillmentStatus | null };
           if (!active) return;
+          const approval = result.approval;
+          if (approval?.status === "revoked") {
+            setApprovalStatus("revoked");
+            setPreviousApproval(approval);
+          }
           setFulfillment(result.fulfillment ?? null);
           if (!result.fulfillment || ["done", "skipped", "stale"].includes(result.fulfillment.status)) return;
         }
       } catch {
         // The next status check can recover from a temporary connection failure.
       }
-      if (active) timer = setTimeout(loadFulfillment, 15_000);
+      if (active && acceptedAt) timer = setTimeout(loadFulfillment, 15_000);
     }
-    void loadFulfillment();
+    if (user && !loading) void loadFulfillment();
     return () => { active = false; clearTimeout(timer); };
-  }, [acceptedAt, dealId]);
+  }, [acceptedAt, dealId, loading, user]);
 
   useEffect(() => {
     async function loadSalesConsultants() {
@@ -643,7 +646,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
         const result = await getDealWithFallback(supabase, dealId);
         if (cancelled || result.error || !result.deal) return;
         const deal = result.deal;
-        setApprovalStatus(deal.accepted_at ? "accepted" : deal.approval_requested_at ? "open" : null);
+        setApprovalStatus((current) => deal.accepted_at ? "accepted" : deal.approval_requested_at ? "open" : current === "revoked" ? current : null);
         setApprovalRequestedAt(deal.approval_requested_at ?? null);
         setApprovalExpiresAt(deal.approval_expires_at ?? null);
         setAcceptedAt(deal.accepted_at ?? null);
@@ -934,6 +937,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       setAcceptedByName(result.deal.accepted_by_name || "");
       setAcceptedByEmail(result.deal.accepted_by_email || "");
       setApprovalStatus("accepted");
+      setPreviousApproval(null);
       setManualApprovalOpen(false);
       setStatus("Handmatig akkoord is vastgelegd. De automatische verwerking is ingepland.");
       void refreshDealAssets(true);
@@ -973,28 +977,45 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   async function handleStartImplementation() {
     if (!user || !supabase || implementationBusy || isAssetsExpansionDeal || implementation) return;
 
-    const confirmed = window.confirm(
-      `Is ${customerName || quoteTitle || "deze klant"} een nieuwe klant? De deal wordt opgeslagen, naar het archief verplaatst en als implementatie klaargezet.`,
-    );
-    if (!confirmed) return;
-
     setImplementationBusy(true);
-    setStatus("Deal wordt opgeslagen en de implementatie wordt aangemaakt...");
 
     try {
-      const saved = await handleSave();
-      if (!saved) return;
+      const current = await getDealWithFallback(supabase, dealId);
+      if (!current.deal || current.error) {
+        setStatus(`Deal laden mislukt: ${current.error ?? "Niet gevonden"}`);
+        return;
+      }
+      const approvedDeal = current.deal.accepted_at ? current.deal : null;
+      const customer = approvedDeal?.customer_name || customerName.trim() || quoteTitle.trim() || "deze klant";
+      const confirmed = window.confirm(approvedDeal
+        ? `Is ${customer} een nieuwe klant? De opgeslagen offerte wordt gebruikt voor de implementatie en de deal gaat naar het archief.`
+        : `Is ${customer} een nieuwe klant? De deal wordt opgeslagen, naar het archief verplaatst en als implementatie klaargezet.`);
+      if (!confirmed) return;
+
+      setStatus("De implementatie wordt aangemaakt...");
+      if (!approvedDeal && !(await handleSave())) return;
+
+      const implementationDetails = approvedDeal ? {
+        customer_name: approvedDeal.customer_name || approvedDeal.quote_title || "Nieuwe Smart Trade-klant",
+        contact_name: approvedDeal.contact_name,
+        quote_title: approvedDeal.quote_title,
+        package_name: approvedDeal.package_name,
+        implementation_total: approvedDeal.implementation_total,
+        sales_name: approvedDeal.sales_name,
+      } : {
+        customer_name: customerName.trim() || quoteTitle.trim() || "Nieuwe Smart Trade-klant",
+        contact_name: contactName.trim() || null,
+        quote_title: quoteTitle.trim() || null,
+        package_name: activeResult.name,
+        implementation_total: implementationTotal,
+        sales_name: salesName.trim() || currentSalesName || null,
+      };
 
       const { data, error } = await supabase
         .from("implementations")
         .insert({
           deal_id: dealId,
-          customer_name: customerName.trim() || quoteTitle.trim() || "Nieuwe Smart Trade-klant",
-          contact_name: contactName.trim() || null,
-          quote_title: quoteTitle.trim() || null,
-          package_name: activeResult.name,
-          implementation_total: implementationTotal,
-          sales_name: salesName.trim() || currentSalesName || null,
+          ...implementationDetails,
           status: "new",
           notes: null,
         } as never)
@@ -1221,6 +1242,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   }
 
   function applyDealApproval(approval: DealApprovalSummary | null) {
+    setPreviousApproval(approval?.status === "revoked" ? approval : null);
     if (!approval) {
       setApprovalStatus(null);
       setApprovalRequestedAt(null);
@@ -2110,6 +2132,16 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
             {!canEditDeal ? <StatusPill tone="neutral">Alleen lezen</StatusPill> : null}
           </div>
         </header>
+
+        {!acceptedAt && previousApproval?.acceptedAt && !previousApproval.acceptedByName.startsWith("Zonder akkoord doorgezet door ") ? (
+          <div className="deal-approval-summary pending">
+            <div>
+              <span>Eerder offerteakkoord</span>
+              <strong>{previousApproval.acceptedByName.startsWith("Handmatig akkoord vastgelegd door ") ? "Handmatig akkoord vastgelegd" : "Eerdere offerte geaccepteerd"}</strong>
+            </div>
+            <p>{formatApprovalDate(previousApproval.acceptedAt)} · De huidige offerte is gewijzigd sinds deze registratie.</p>
+          </div>
+        ) : null}
 
         <div className="kpi-grid">
           {isAssetsExpansionDeal ? (

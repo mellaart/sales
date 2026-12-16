@@ -87,11 +87,45 @@ test('manual approval submits a trimmed reason without an action choice',async()
  const code=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  let submitted;let error;
  const noop=()=>{};
- const handler=new Function('canEditDeal','manualApprovalBusy','acceptedAt','dealId','fetch','setStatus','setManualApprovalBusy','setAcceptedAt','setAcceptedByName','setAcceptedByEmail','setApprovalStatus','refreshDealAssets','setManualApprovalError','setManualApprovalOpen',code+';return handleManualApproval;')(
-  true,false,null,'deal',async(url,options)=>{submitted=JSON.parse(options.body);return {ok:true,json:async()=>({deal:{accepted_at:'now'}})};},noop,noop,noop,noop,noop,noop,noop,message=>{error=message;},noop);
+ const handler=new Function('canEditDeal','manualApprovalBusy','acceptedAt','dealId','fetch','setStatus','setManualApprovalBusy','setAcceptedAt','setAcceptedByName','setAcceptedByEmail','setApprovalStatus','setPreviousApproval','refreshDealAssets','setManualApprovalError','setManualApprovalOpen',code+';return handleManualApproval;')(
+  true,false,null,'deal',async(url,options)=>{submitted=JSON.parse(options.body);return {ok:true,json:async()=>({deal:{accepted_at:'now'}})};},noop,noop,noop,noop,noop,noop,noop,noop,message=>{error=message;},noop);
  await handler('   ');
  assert.match(error,/Vul een reden in/);assert.equal(submitted,undefined);
  await handler(' Mijn reden ');
  assert.deepEqual(submitted,{confirmed:true,reason:'Mijn reden',action:'manual'});
  assert.doesNotMatch(source.match(/<form\s+id="deal-manual-approval-form"[\s\S]+?<\/form>/)[0],/<select/);
+});
+
+test('starting implementation retains the saved approved offer', async () => {
+ const source = fs.readFileSync('components/deal-editor.tsx', 'utf8');
+ const handler = source.slice(source.indexOf('  async function handleStartImplementation('), source.indexOf('  async function completeImplementationProgress('));
+ const code = ts.transpileModule(handler, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText;
+ const deal = {accepted_at: '2026-12-15T10:38:12Z', customer_name: 'Klant', package_name: 'Basic', implementation_total: 5145};
+ const implementation = {id: 'implementation'};
+ let saved = 0;
+ let inserted;
+ const bindings = {
+  user: {id: 'actor'}, implementationBusy: false, isAssetsExpansionDeal: false, implementation: null,
+  supabase: {from: () => ({insert: payload => {
+   inserted = payload;
+   return {select: () => ({single: async () => ({data: implementation})})};
+  }})},
+  dealId: 'deal', customerName: 'Gewijzigde klant', quoteTitle: 'Werkversie',
+  contactName: '', activeResult: {name: 'Premium'}, implementationTotal: 6000, salesName: '', currentSalesName: '', archivedAt: null,
+  getDealWithFallback: async () => ({deal}), window: {confirm: () => true},
+  handleSave: async () => { saved += 1; return true; },
+  updateDealWithFallback: async () => ({deal: {archived_at: '2026-12-15T10:42:00Z'}}),
+  setImplementationBusy: () => {}, setStatus: () => {}, setImplementation: () => {}, setArchivedAt: () => {}, refreshDealAssets: async () => {},
+ };
+ const run = new Function(...Object.keys(bindings), `${code}; return handleStartImplementation;`)(...Object.values(bindings));
+ await run();
+ assert.equal(saved, 0);
+ assert.equal(inserted.customer_name, 'Klant');
+ assert.equal(inserted.package_name, 'Basic');
+ assert.equal(inserted.implementation_total, 5145);
+ deal.accepted_at = null;
+ await run();
+ assert.equal(saved, 1);
+ assert.equal(inserted.customer_name, 'Gewijzigde klant');
+ assert.equal(inserted.implementation_total, 6000);
 });

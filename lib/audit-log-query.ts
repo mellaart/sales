@@ -27,8 +27,11 @@ export function buildAuditLogQuery(params: URLSearchParams) {
   const cursor = params.get("cursor");
   if (cursor) {
     if (!/^\d{1,18}$/.test(cursor)) throw new Error("Ongeldige paginaselectie.");
-    where.push(`id < ${add(cursor)}::bigint`);
+    where.push(`(entry.created_at, entry.id) < (
+      select created_at, id from public.audit_log where id = ${add(cursor)}::bigint
+    )`);
   }
   return { sql: `select id::text,created_at,actor_name,actor_email,action,entity_type,entity_id,entity_label,changed_fields,changes
-    from public.audit_log ${where.length ? `where ${where.join(" and ")}` : ""} order by id desc limit 51`, values };
+    from public.audit_log as entry ${where.length ? `where ${where.join(" and ")}` : ""}
+    order by entry.created_at desc, entry.id desc limit 51`, values };
 }

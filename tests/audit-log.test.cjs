@@ -101,6 +101,24 @@ test('log API enforces configured role access and returns a bounded page with a 
  logPermission='none';assert.equal((await api.GET(request)).status,403);
 });
 
+test('unfiltered log pages sort by timestamp and numeric ID without skipping tied entries', async () => {
+ const db = await setup();
+ try {
+  await db.query(`insert into audit_log(id,created_at,actor_name,action,entity_type,entity_id,entity_label)
+    select id, case when id = 101 then '2026-12-14'::timestamptz else '2026-12-16'::timestamptz end,
+      'User','update','deals',id::text,'Customer'
+    from generate_series(49,101) as ids(id)`);
+  const first = buildAuditLogQuery(new URLSearchParams());
+  const {rows: firstRows} = await db.query(first.sql, first.values);
+  assert.equal(firstRows.length, 51);
+  assert.deepEqual(firstRows.slice(0, 3).map(row => row.id), ['100', '99', '98']);
+  const next = buildAuditLogQuery(new URLSearchParams({cursor: firstRows[49].id}));
+  const {rows: nextRows} = await db.query(next.sql, next.values);
+  assert.deepEqual(nextRows.map(row => row.id), ['50', '49', '101']);
+  assert.equal(new Set([...firstRows.slice(0, 50), ...nextRows].map(row => row.id)).size, 53);
+ } finally { await db.close(); }
+});
+
 test('the application DB transport commits mutations and their audit records together, and releases failed transactions',async()=>{
  const db=await setup();let releases=0;
  try {

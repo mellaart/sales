@@ -41,6 +41,10 @@ function fallbackRole(user: User | null): UserRole | null {
   return getEffectiveUserRole((user.user_metadata?.role as UserRole) || "sales", user.email);
 }
 
+function keepUnchanged<T>(current: T, next: T): T {
+  return current === next || JSON.stringify(current) === JSON.stringify(next) ? current : next;
+}
+
 async function withAuthTimeout<T>(promise: Promise<T>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -118,7 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const applyUser = useCallback(async (nextUser: User | null) => {
     const revision = ++authRevisionRef.current;
 
-    setUser(nextUser);
+    setUser(current => keepUnchanged(current, nextUser));
 
     if (nextUser) {
       markStartupPhase("profile-start");
@@ -128,7 +132,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (revision !== authRevisionRef.current) return;
 
       const nextRole = getEffectiveUserRole(nextProfile?.role ?? fallbackRole(nextUser), nextUser.email ?? nextProfile?.email);
-      setProfile(nextProfile && nextRole ? { ...nextProfile, role: nextRole } : nextProfile);
+      const effectiveProfile = nextProfile && nextRole ? { ...nextProfile, role: nextRole } : nextProfile;
+      setProfile(current => keepUnchanged(current, effectiveProfile));
       setRole(nextRole);
     } else {
       setProfile(null);
@@ -176,6 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     let syncing = false;
     let checkAgain = false;
+    let verifiedUserId: string | null = null;
     const supabase = getSupabaseClient();
     setVerifiedPathname(previous => previous === pathname ? previous : null);
 
@@ -183,13 +189,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ++authRevisionRef.current;
     }
 
-    async function syncAuthState() {
+    async function syncAuthState(inBackground = false) {
       if (!active || signingOutRef.current) return;
       if (syncing) return;
       syncing = true;
       const revision = authRevisionRef.current;
       const isCurrent = () => active && !signingOutRef.current && revision === authRevisionRef.current;
-      setLoading(true);
+      if (!inBackground || !verifiedUserId) setLoading(true);
       setCheckFailed(false);
 
       try {
@@ -210,17 +216,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         markStartupPhase("session-ready");
 
         if (!isCurrent()) return;
+        if (verifiedUserId && verifiedUserId !== verifiedUser?.id) {
+          setVerifiedPathname(null);
+          setLoading(true);
+        }
         const applyingUser = applyUser(verifiedUser);
         const appliedRevision = authRevisionRef.current;
         await applyingUser;
         if (!active || signingOutRef.current || appliedRevision !== authRevisionRef.current) return;
 
+        verifiedUserId = verifiedUser?.id ?? null;
         setVerifiedPathname(verifiedUser ? pathname : null);
         setCheckedPathname(pathname);
         setLoading(false);
         markStartupPhase("auth-ready");
       } catch {
         if (isCurrent()) {
+          verifiedUserId = null;
           setCheckFailed(true);
           setCheckedPathname(pathname);
           setLoading(false);
@@ -234,10 +246,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const subscription = supabase?.auth.onAuthStateChange(event => {
+    const subscription = supabase?.auth.onAuthStateChange((event, session) => {
       if (!active || (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "PASSWORD_RECOVERY")) return;
       if (event === "SIGNED_OUT") {
         if (signingOutRef.current) return;
+        verifiedUserId = null;
         void applyUser(null);
         setVerifiedPathname(null);
         setCheckedPathname(pathname);
@@ -245,7 +258,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
         return;
       }
-      if (event === "SIGNED_IN") signingOutRef.current = false;
+      if (event === "SIGNED_IN") {
+        if (verifiedUserId && verifiedUserId === session?.user.id && !signingOutRef.current) return;
+        signingOutRef.current = false;
+      }
       invalidatePendingCheck();
       setLoading(true);
 
@@ -257,11 +273,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }).data.subscription;
 
     function handleReturn() {
-      if (document.visibilityState === "visible") void syncAuthState();
+      if (document.visibilityState === "visible") void syncAuthState(true);
     }
 
     function handlePageShow(event: PageTransitionEvent) {
-      if (event.persisted) handleReturn();
+      if (event.persisted) void syncAuthState();
     }
 
     window.addEventListener("pageshow", handlePageShow);

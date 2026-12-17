@@ -121,12 +121,45 @@ test('each protected page needs a fresh session check, including a return to a p
   assert.equal(h.render().props.value.user, null);
 });
 
-test('returning to a tab blocks the page while verifying and after a connection error', async t => {
+test('returning from Excel verifies the session without reloading the open implementation', async t => {
+  const h = harness(t);
+  await tick();
+  h.navigate('/implementatie/example');
+  await tick();
+  const before = h.render().props.value;
+
+  let completeCheck;
+  h.client.auth.getSession = t.mock.fn(() => new Promise(resolve => { completeCheck = resolve; }));
+  h.listeners.get('focus')();
+  assert.equal(h.client.auth.getSession.mock.callCount(), 1);
+  assert.equal(h.render().props.value.loading, false);
+
+  completeCheck({ data: { session: { user: structuredClone(user) } } });
+  await tick();
+  const after = h.render().props.value;
+  assert.equal(after.loading, false);
+  assert.equal(after.verifiedPathname, '/implementatie/example');
+  assert.equal(after.user, before.user);
+  assert.equal(after.profile, before.profile);
+});
+
+test('a background session check still applies changed access details', async t => {
+  const h = harness(t);
+  await tick();
+  h.client.auth.getSession = async () => ({ data: { session: {
+    user: { ...user, user_metadata: { ...user.user_metadata, must_set_password: true } },
+  } } });
+  h.listeners.get('focus')();
+  await tick();
+  assert.equal(h.render().props.value.user.user_metadata.must_set_password, true);
+});
+
+test('returning to a tab blocks the page after a connection error', async t => {
   const h = harness(t);
   await tick();
   h.client.auth.getSession = async () => { throw new Error('offline'); };
   h.listeners.get('focus')();
-  assert.equal(h.render().props.value.loading, true);
+  assert.equal(h.render().props.value.loading, false);
   await tick();
   assert.equal(h.render().props.value.sessionCheckFailed, true);
   h.client.auth.getSession = async () => ({ data: { session: { user } } });

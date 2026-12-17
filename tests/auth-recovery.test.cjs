@@ -39,21 +39,27 @@ function harness(t, options = {}) {
   global.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
   t.after(() => { global.window = oldWindow; global.document = oldDocument; });
   const states = [], refs = [], effects = [];
-  let stateIndex = 0, refIndex = 0, eventCallback;
+  let stateIndex = 0, refIndex = 0, eventCallback, pathname = '/deals';
   const react = {
     createContext: () => ({ Provider: 'provider' }), useContext: () => {},
     useCallback: fn => fn,
-    useState: initial => { const index = stateIndex++; if (!(index in states)) states[index] = initial; return [states[index], value => states[index] = value]; },
+    useState: initial => {
+      const index = stateIndex++;
+      if (!(index in states)) states[index] = initial;
+      return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
+    },
     useRef: initial => refs[refIndex++] ?? (refs[refIndex - 1] = { current: initial }),
     useEffect: fn => effects.push(fn),
   };
   const client = { auth: {
+    getUser: options.getUser,
     getSession: options.getSession ?? (async () => ({ data: { session: { user } } })),
     signOut: options.signOut ?? (async () => ({})),
     onAuthStateChange: cb => { eventCallback = cb; return { data: { subscription: { unsubscribe() {} } } }; },
   } };
   const { AuthProvider } = load('components/auth-provider.tsx', {
     react,
+    'next/navigation': { usePathname: () => pathname },
     "@/lib/startup-diagnostics": { markStartupPhase() {} },
     '@/lib/local-auth-shared': { LOCAL_AUTH_TOKEN_KEY: 'smarttrade-auth-token' },
     '@/lib/protected-admin': { getEffectiveUserRole: role => role },
@@ -61,8 +67,16 @@ function harness(t, options = {}) {
   });
   const render = () => { stateIndex = 0; refIndex = 0; return AuthProvider({ children: 'protected' }); };
   render();
-  effects[0]();
-  return { states, window, storage, listeners, timers, render, client, startIdle: () => { render(); effects.at(-1)(); }, event: (...args) => eventCallback(...args) };
+  let cleanup = effects[0]();
+  function navigate(nextPathname) {
+    pathname = nextPathname;
+    window.location.pathname = pathname;
+    const value = render().props.value;
+    cleanup();
+    cleanup = effects.at(-2)();
+    return value;
+  }
+  return { states, window, storage, listeners, timers, render, client, navigate, startIdle: () => { render(); effects.at(-1)(); }, event: (...args) => eventCallback(...args) };
 }
 
 test('restored Safari page checks the session and clears an expired user', async t => {
@@ -83,6 +97,55 @@ test('a stalled profile request cannot leave the initial auth screen loading for
   for (const timer of [...h.timers.values()]) if (timer.ms === 10000) timer.fn();
   await tick();
   assert.equal(h.states[3], false);
+});
+
+test('each protected page needs a fresh session check, including a return to a previous page', async t => {
+  const h = harness(t);
+  await tick();
+  assert.equal(h.render().props.value.verifiedPathname, '/deals');
+
+  let completeFirstCheck;
+  h.client.auth.getSession = () => new Promise(resolve => { completeFirstCheck = resolve; });
+  assert.equal(h.navigate('/calculator').loading, true);
+
+  let completeSecondCheck;
+  h.client.auth.getSession = () => new Promise(resolve => { completeSecondCheck = resolve; });
+  assert.equal(h.navigate('/deals').loading, true);
+  completeFirstCheck({ data: { session: { user } } });
+  await tick();
+  assert.equal(h.render().props.value.verifiedPathname, null);
+
+  completeSecondCheck({ data: { session: null } });
+  await tick();
+  assert.equal(h.render().props.value.loading, false);
+  assert.equal(h.render().props.value.user, null);
+});
+
+test('returning to a tab blocks the page while verifying and after a connection error', async t => {
+  const h = harness(t);
+  await tick();
+  h.client.auth.getSession = async () => { throw new Error('offline'); };
+  h.listeners.get('focus')();
+  assert.equal(h.render().props.value.loading, true);
+  await tick();
+  assert.equal(h.render().props.value.sessionCheckFailed, true);
+  h.client.auth.getSession = async () => ({ data: { session: { user } } });
+  h.listeners.get('focus')();
+  await tick();
+  assert.equal(h.render().props.value.sessionCheckFailed, false);
+  assert.equal(h.render().props.value.verifiedPathname, '/deals');
+});
+
+test('Supabase verifies the user on the server even when a local session exists', async t => {
+  const cachedSession = t.mock.fn(async () => ({ data: { session: { user } } }));
+  const h = harness(t, {
+    getSession: cachedSession,
+    getUser: async () => ({ data: { user: null }, error: { status: 401 } }),
+  });
+  await tick();
+  assert.equal(h.render().props.value.user, null);
+  assert.equal(h.render().props.value.sessionCheckFailed, false);
+  assert.equal(cachedSession.mock.callCount(), 0);
 });
 
 test('late session response cannot restore the user after logout', async t => {
@@ -128,6 +191,23 @@ test('auth guard renders progress and uses a fresh document for expired sessions
   AuthGuard({ children: 'secret' });
   effects.at(-1)();
   assert.equal(destination, '/login?returnTo=%2Fdeals%3Fview%3Dopen');
+});
+
+test('auth guard withholds an unchecked page and leaves public links available', t => {
+  let pathname = '/calculator';
+  const auth = { user, loading: true, verifiedPathname: '/deals' };
+  const { AuthGuard } = load('components/auth-guard.tsx', {
+    react: { useEffect() {} },
+    'next/navigation': { usePathname: () => pathname },
+    '@/components/auth-provider': { useAuth: () => auth },
+  });
+  const { renderToStaticMarkup } = require('react-dom/server');
+  assert.doesNotMatch(renderToStaticMarkup(AuthGuard({ children: 'private' })), /private/);
+  auth.loading = false;
+  auth.sessionCheckFailed = true;
+  assert.match(renderToStaticMarkup(AuthGuard({ children: 'private' })), /Opnieuw proberen/);
+  pathname = '/offerte/example';
+  assert.equal(renderToStaticMarkup(AuthGuard({ children: 'public' })), 'public');
 });
 
 test('successful empty session removes the stale local token', async t => {

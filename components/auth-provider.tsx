@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { markStartupPhase } from "@/lib/startup-diagnostics";
 import type { User } from "@supabase/supabase-js";
 import { LOCAL_AUTH_TOKEN_KEY } from "@/lib/local-auth-shared";
@@ -12,6 +13,8 @@ type AuthContextType = {
   profile: ProfileRecord | null;
   role: UserRole | null;
   loading: boolean;
+  verifiedPathname: string | null;
+  sessionCheckFailed: boolean;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -21,12 +24,13 @@ const AuthContext = createContext<AuthContextType>({
   profile: null,
   role: null,
   loading: true,
+  verifiedPathname: null,
+  sessionCheckFailed: false,
   refreshProfile: async () => {},
   signOut: async () => {},
 });
 
 const AUTH_REQUEST_TIMEOUT_MS = 10000;
-const SESSION_REFRESH_MARGIN_SECONDS = 90;
 const AUTH_TIMEOUT_RESULT = { timedOut: true } as const;
 const IDLE_LOGOUT_MS = 10 * 60 * 60 * 1000;
 const IDLE_CHECK_INTERVAL_MS = 15 * 1000;
@@ -102,17 +106,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
   const [role, setRole] = useState<UserRole | null>(null);
   const [loading, setLoading] = useState(true);
-  const userRef = useRef<User | null>(null);
+  const pathname = usePathname();
+  const [checkedPathname, setCheckedPathname] = useState<string | null>(null);
+  const [verifiedPathname, setVerifiedPathname] = useState<string | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
   const idleLogoutInProgressRef = useRef(false);
   const lastActivityWriteRef = useRef(0);
   const authRevisionRef = useRef(0);
   const signingOutRef = useRef(false);
 
-  const applyUser = useCallback(async (nextUser: User | null, active = true) => {
-    if (!active || (nextUser && signingOutRef.current)) return;
+  const applyUser = useCallback(async (nextUser: User | null) => {
     const revision = ++authRevisionRef.current;
 
-    userRef.current = nextUser;
     setUser(nextUser);
 
     if (nextUser) {
@@ -120,7 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const result = await withAuthTimeout(fetchProfile(nextUser.id)).catch(() => null);
       markStartupPhase("profile-ready");
       const nextProfile = isAuthTimeout(result) ? null : result;
-      if (!active || revision !== authRevisionRef.current) return;
+      if (revision !== authRevisionRef.current) return;
 
       const nextRole = getEffectiveUserRole(nextProfile?.role ?? fallbackRole(nextUser), nextUser.email ?? nextProfile?.email);
       setProfile(nextProfile && nextRole ? { ...nextProfile, role: nextRole } : nextProfile);
@@ -134,7 +139,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     if (!user) return;
 
+    const revision = authRevisionRef.current;
     const nextProfile = await fetchProfile(user.id);
+    if (revision !== authRevisionRef.current) return;
 
     const nextRole = getEffectiveUserRole(nextProfile?.role ?? fallbackRole(user), user.email ?? nextProfile?.email);
     setProfile(nextProfile && nextRole ? { ...nextProfile, role: nextRole } : nextProfile);
@@ -155,7 +162,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // A failed logout request must not prevent returning to the login page.
     } finally {
       clearSupabaseAuthStorage();
-      userRef.current = null;
+      setVerifiedPathname(null);
+      setCheckFailed(false);
       setUser(null);
       setProfile(null);
       setRole(null);
@@ -167,125 +175,109 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     markStartupPhase("react-ready");
     let active = true;
     let syncing = false;
+    let checkAgain = false;
+    const supabase = getSupabaseClient();
+    setVerifiedPathname(previous => previous === pathname ? previous : null);
 
-    async function syncAuthState(showLoading = false) {
-      if (syncing || signingOutRef.current) return;
+    function invalidatePendingCheck() {
+      ++authRevisionRef.current;
+    }
+
+    async function syncAuthState() {
+      if (!active || signingOutRef.current) return;
+      if (syncing) return;
       syncing = true;
       const revision = authRevisionRef.current;
-      if (showLoading) {
-        setLoading(true);
-      }
+      const isCurrent = () => active && !signingOutRef.current && revision === authRevisionRef.current;
+      setLoading(true);
+      setCheckFailed(false);
 
       try {
-        const supabase = getSupabaseClient();
-        if (!supabase) {
-          if (active) {
-            await applyUser(null, active);
-            setLoading(false);
-          }
-          return;
-        }
-
         markStartupPhase("session-start");
-        const result = await withAuthTimeout(supabase.auth.getSession());
+        let verifiedUser: User | null = null;
+        if (supabase && typeof supabase.auth.getUser === "function") {
+          const result = await withAuthTimeout(supabase.auth.getUser());
+          if (isAuthTimeout(result)) throw new Error("Session check timed out");
+          const { data, error } = result;
+          if (error && error.name !== "AuthSessionMissingError" && ![400, 401, 403].includes(error.status ?? 0)) throw error;
+          verifiedUser = error ? null : data.user;
+        } else if (supabase) {
+          const result = await withAuthTimeout(supabase.auth.getSession());
+          if (isAuthTimeout(result)) throw new Error("Session check timed out");
+          if (result.error) throw result.error;
+          verifiedUser = result.data.session?.user ?? null;
+        }
         markStartupPhase("session-ready");
 
-        if (!active || signingOutRef.current || revision !== authRevisionRef.current) return;
+        if (!isCurrent()) return;
+        const applyingUser = applyUser(verifiedUser);
+        const appliedRevision = authRevisionRef.current;
+        await applyingUser;
+        if (!active || signingOutRef.current || appliedRevision !== authRevisionRef.current) return;
 
-        if (isAuthTimeout(result)) {
-          setLoading(false);
-          return;
-        }
-
-        let currentSession = result && "data" in result ? result.data.session ?? null : null;
-        const expiresAt = currentSession?.expires_at ?? 0;
-        const expiresSoon = expiresAt > 0 && expiresAt - Math.floor(Date.now() / 1000) < SESSION_REFRESH_MARGIN_SECONDS;
-
-        if (currentSession && expiresSoon) {
-          const refreshResult = await withAuthTimeout(supabase.auth.refreshSession());
-          if (!active || signingOutRef.current || revision !== authRevisionRef.current) return;
-          if (!isAuthTimeout(refreshResult)) {
-            currentSession = refreshResult && "data" in refreshResult ? refreshResult.data.session ?? null : currentSession;
-          }
-        }
-
-        await applyUser(currentSession?.user ?? null, active);
+        setVerifiedPathname(verifiedUser ? pathname : null);
+        setCheckedPathname(pathname);
         setLoading(false);
         markStartupPhase("auth-ready");
       } catch {
-        if (active && !signingOutRef.current && revision === authRevisionRef.current) {
-          if (!userRef.current) {
-            await applyUser(null, active);
-          }
+        if (isCurrent()) {
+          setCheckFailed(true);
+          setCheckedPathname(pathname);
           setLoading(false);
         }
       } finally {
         syncing = false;
-      }
-    }
-
-    async function initAuth() {
-      await syncAuthState(true);
-
-      if (!active) return undefined;
-
-      try {
-        const supabase = getSupabaseClient();
-        if (!supabase) return undefined;
-        const {
-          data: { subscription },
-        } = supabase.auth.onAuthStateChange((event, session) => {
-          if (!active) return;
-          if (event === "SIGNED_IN") signingOutRef.current = false;
-
-          // Do not await another auth-backed request inside the auth callback.
-          setTimeout(() => {
-            if (!active) return;
-            void applyUser(session?.user ?? null, active).finally(() => {
-              if (active) setLoading(false);
-            });
-          }, 0);
-        });
-
-        function handleWindowFocus() {
-          void syncAuthState(false);
-        }
-
-        function handleVisibilityChange() {
-          if (document.visibilityState === "visible") {
-            void syncAuthState(false);
-          }
-        }
-
-        function handlePageShow(event: PageTransitionEvent) {
-          if (event.persisted) void syncAuthState(false);
-        }
-
-        window.addEventListener("pageshow", handlePageShow);
-        window.addEventListener("focus", handleWindowFocus);
-        document.addEventListener("visibilitychange", handleVisibilityChange);
-
-        return () => {
-          subscription.unsubscribe();
-          window.removeEventListener("pageshow", handlePageShow);
-          window.removeEventListener("focus", handleWindowFocus);
-          document.removeEventListener("visibilitychange", handleVisibilityChange);
-        };
-      } catch {
-        if (active) {
-          await applyUser(null, active);
-          setLoading(false);
+        if (checkAgain) {
+          checkAgain = false;
+          void syncAuthState();
         }
       }
     }
 
-    const cleanupPromise = initAuth();
+    const subscription = supabase?.auth.onAuthStateChange(event => {
+      if (!active || (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "PASSWORD_RECOVERY")) return;
+      if (event === "SIGNED_OUT") {
+        if (signingOutRef.current) return;
+        void applyUser(null);
+        setVerifiedPathname(null);
+        setCheckedPathname(pathname);
+        setCheckFailed(false);
+        setLoading(false);
+        return;
+      }
+      if (event === "SIGNED_IN") signingOutRef.current = false;
+      invalidatePendingCheck();
+      setLoading(true);
+
+      // Supabase auth callbacks run while the client holds its auth lock.
+      setTimeout(() => {
+        if (syncing) checkAgain = true;
+        else void syncAuthState();
+      }, 0);
+    }).data.subscription;
+
+    function handleReturn() {
+      if (document.visibilityState === "visible") void syncAuthState();
+    }
+
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted) handleReturn();
+    }
+
+    window.addEventListener("pageshow", handlePageShow);
+    window.addEventListener("focus", handleReturn);
+    document.addEventListener("visibilitychange", handleReturn);
+    void syncAuthState();
 
     return () => {
       active = false;
-      void cleanupPromise.then((cleanup) => cleanup?.());
+      invalidatePendingCheck();
+      subscription?.unsubscribe();
+      window.removeEventListener("pageshow", handlePageShow);
+      window.removeEventListener("focus", handleReturn);
+      document.removeEventListener("visibilitychange", handleReturn);
     };
-  }, [applyUser]);
+  }, [applyUser, pathname]);
 
   const userId = user?.id;
 
@@ -354,7 +346,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [signOut, userId]);
 
   return (
-    <AuthContext.Provider value={{ user, profile, role, loading, refreshProfile, signOut }}>
+    <AuthContext.Provider value={{
+      user, profile, role, verifiedPathname, refreshProfile, signOut,
+      loading: loading || checkedPathname !== pathname,
+      sessionCheckFailed: checkFailed && checkedPathname === pathname,
+    }}>
       {children}
     </AuthContext.Provider>
   );

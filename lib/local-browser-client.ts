@@ -246,15 +246,17 @@ function createLocalBrowserClient() {
         return { data: payload?.data ?? null, error: null };
       },
       async getSession() {
+        const requestToken = getStoredToken();
         const response = await apiFetch("/api/local/auth/session");
         const payload = await response.json().catch(() => null);
-        if (!response.ok) {
-          setStoredToken(null);
+        if (!response.ok || !payload?.data) {
           return { data: { session: null }, error: { message: payload?.error || "Sessie ophalen mislukt." } };
         }
-        const token = payload?.data?.session?.access_token ?? null;
-        setStoredToken(token);
-        return { data: { session: payload?.data?.session ?? null }, error: null };
+        const session = payload.data.session ?? null;
+        if (getStoredToken() === requestToken) {
+          setStoredToken(session?.access_token ?? null);
+        }
+        return { data: { session }, error: null };
       },
       async refreshSession() {
         return this.getSession();

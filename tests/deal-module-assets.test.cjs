@@ -111,3 +111,42 @@ test('miscellaneous layout never provisions a base license for a one-time servic
   deal.calculator_inputs.quoteLayout = 'miscellaneous';
   assert.deepEqual(buildDealAssetPlan(deal).items, []);
 });
+
+const serviceLine = (label, quantity = 1) => ({ group: 'Servicekosten', label, quantity, cadence: 'annual' });
+
+test('existing service-only deals plan one asset per terminal without a Smart Trade package', () => {
+  const deal = expansion(null, [serviceLine('CCV servicekosten', 2), serviceLine('Worldline servicekosten YOMANI')]);
+  const plan = buildDealAssetPlan(deal, 'Voorbeeld');
+  assert.deepEqual(plan.items.map(item => [item.key, item.assetClassId, item.name]), [
+    ['expansion-0:1', 114, 'CCV servicekosten (Voorbeeld)'],
+    ['expansion-0:2', 114, 'CCV servicekosten (Voorbeeld)'],
+    ['expansion-1:1', 113, 'Worldline servicekosten YOMANI (Voorbeeld)'],
+  ]);
+  assert.deepEqual(plan.warnings, []);
+});
+
+test('saved Worldline quotes support custom descriptions and skip the equipment and setup lines', () => {
+  const products = [
+    { group: 'Producten', label: 'Betaalterminal', quantity: 2, cadence: 'once' },
+    { group: 'Producten', label: 'Setupkosten plug & play', quantity: 2, cadence: 'once' },
+  ];
+  const service = serviceLine('Jaarlijks onderhoud betaalterminal', 2);
+  const legacy = buildDealAssetPlan(expansion('basic', [...products, service]));
+  const current = buildDealAssetPlan(expansion('basic', [...products, { ...service, serviceCostKey: 'worldline' }]));
+  assert.deepEqual(current, legacy);
+  assert.deepEqual(legacy.items.map(item => [item.key, item.assetClassId]), [
+    ['expansion-2:1', 113], ['expansion-2:2', 113],
+  ]);
+  assert.deepEqual(legacy.warnings, []);
+});
+
+test('unrecognized, one-time and invalid service lines do not create assets in a mixed deal', () => {
+  const plan = buildDealAssetPlan(expansion('basic', [
+    serviceLine('Onbekende service'), { ...serviceLine('Worldline servicekosten'), cadence: 'once' },
+    serviceLine('CCV servicekosten', 1.5), line('Mailchimp'), serviceLine('CCV servicekosten'),
+  ]));
+  assert.deepEqual(plan.items.map(item => [item.key, item.assetClassId]), [
+    ['expansion-3:1', 154], ['expansion-4:1', 114],
+  ]);
+  assert.equal(plan.warnings.length, 2);
+});

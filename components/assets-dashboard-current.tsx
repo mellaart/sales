@@ -36,7 +36,11 @@ import { defaultWorldlineQuote, getWorldlineQuoteLines, getWorldlineQuoteGuidanc
 const SMART_TRADE_ASSET_PREFIX = "Smart Trade ";
 const SMART_TRADE_PACKAGE_NAMES = ["Lite", "Starter", "Basic", "Premium", "Enterprise"];
 const NO_PACKAGE_SWITCH_MODULE_KEYS = new Set(["mailchimp", "postnl", "suiteMkb", "powerbi", "leverschema"]);
-const SERVICE_COST_OPTIONS = [
+const SERVICE_COST_OPTIONS: Array<{
+  key: NonNullable<AssetExpansionLine["serviceCostKey"]>;
+  name: string;
+  assetClassIds: string[];
+}> = [
   { key: "ccv", name: "CCV servicekosten", assetClassIds: ["114"] },
   { key: "worldline", name: "Worldline servicekosten", assetClassIds: ["113", "401"] },
 ];
@@ -980,6 +984,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     for (const option of selectedServiceCostRows) {
       lines.push({
         group: "Servicekosten",
+        serviceCostKey: option.key,
         label: option.name,
         quantity: option.offerQuantity,
         cadence: "annual",

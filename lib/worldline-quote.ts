@@ -42,7 +42,7 @@ export function getWorldlineQuoteLines(quote: WorldlineQuote): AssetExpansionLin
   return [
     { group: "Producten", label: quote.product.trim(), quantity: quote.quantity, cadence: "once", amount: total(quote.productPrice) },
     { group: "Producten", label: "Setupkosten plug & play", quantity: quote.quantity, cadence: "once", amount: total(quote.setupPrice) },
-    { group: "Servicekosten", label: quote.serviceLabel.trim(), quantity: quote.quantity, cadence: "annual", amount: total(quote.annualPrice) },
+    { group: "Servicekosten", serviceCostKey: "worldline", label: quote.serviceLabel.trim(), quantity: quote.quantity, cadence: "annual", amount: total(quote.annualPrice) },
   ];
 }
 

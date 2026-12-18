@@ -9,6 +9,7 @@ const { defaultWorldlineQuote, getWorldlineQuoteLines, getWorldlineQuoteGuidance
 test('RX5000 quote matches source amounts without billing Worldline compliance via Troublefree', () => {
   const quote = defaultWorldlineQuote();
   const lines = getWorldlineQuoteLines(quote);
+  assert.equal(lines.find(l => l.cadence === 'annual').serviceCostKey, 'worldline');
   assert.equal(lines.filter(l => l.cadence === 'once').reduce((n,l) => n+l.amount, 0), 669);
   assert.equal(lines.filter(l => l.cadence === 'annual').reduce((n,l) => n+l.amount, 0), 175.8);
   assert.match(getWorldlineQuoteGuidance(quote, ''), /60,00.*per jaar per pincontract/);

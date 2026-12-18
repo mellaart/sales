@@ -272,6 +272,8 @@ const PORTAL_LABELS: Record<string, string> = {
   assortiment: "Assortiment",
 };
 
+const SERVICE_COST_ASSET_CLASSES = { ccv: 114, worldline: 113 };
+
 function asRecord(value: unknown): Record<string, unknown> {
   if (typeof value === "string") {
     try {
@@ -398,17 +400,35 @@ function buildBaseDealAssetPlan(deal: Pick<DealRecord, "package_key" | "package_
   const warnings: string[] = [];
 
   if ((inputs.quoteLayout === "assets-expansion" || inputs.quoteLayout === "miscellaneous") || inputs.assetsExpansion) {
-    if (!packageKey) return {packageKey:null,items:[],warnings:["Het pakket van de uitbreiding is niet herkend."]};
-    const classes = PACKAGE_ASSET_CLASSES[packageKey];
+    const classes = packageKey ? PACKAGE_ASSET_CLASSES[packageKey] : null;
     const expansion = asRecord(inputs.assetsExpansion);
+    const lines = asArray(expansion.lines).map(asRecord);
+    // Older quotes from the Worldline form may have a custom service label.
+    const legacyWorldlineQuote = lines.length === 3
+      && lines.filter(line => line.group === "Producten" && line.cadence === "once").length === 2
+      && lines.some(line => line.group === "Producten" && line.label === "Setupkosten plug & play");
     const items: DealAssetPlanItem[] = [];
     const packageSwitch = getDealPackageSwitch(deal);
-    for (const [index, raw] of asArray(expansion.lines).entries()) {
-      const line = asRecord(raw);
+    for (const [index, line] of lines.entries()) {
       if (line.cadence === "once") continue;
       const label = String(line.label ?? "");
       const group = String(line.group ?? "");
       const quantity = Number(line.quantity);
+      if (group === "Servicekosten") {
+        const key = line.serviceCostKey ?? (
+          /^ccv (?:servicekosten|servicecontract(?:en)?)\b/i.test(label.trim()) ? "ccv"
+            : /^worldline (?:servicekosten|servicecontract(?:en)?)\b/i.test(label.trim()) || legacyWorldlineQuote ? "worldline"
+            : null
+        );
+        if (line.cadence === "annual" && (key === "ccv" || key === "worldline")
+          && label.trim() && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 1000) {
+          addRepeated(items, `expansion-${index}`, SERVICE_COST_ASSET_CLASSES[key], label.trim(), quantity, group);
+        } else {
+          warnings.push(`${label}: deze uitbreiding moet handmatig worden verwerkt; er wordt hiervoor geen asset aangemaakt.`);
+        }
+        continue;
+      }
+      if (!packageKey || !classes) continue;
       if (group === "Pakket" && packageSwitch) {
         const quantities = moduleQuantities(deal);
         if (!quantities.size) {
@@ -473,6 +493,9 @@ function buildBaseDealAssetPlan(deal: Pick<DealRecord, "package_key" | "package_
         if (key) assetName = `${prefix} klantportaal - ${PORTAL_LABELS[key]}`;
       }
       addRepeated(items, `expansion-${index}`, assetClass, assetName, quantity, group);
+    }
+    if (!packageKey && (items.length === 0 || lines.some(line => line.cadence !== "once" && line.group !== "Servicekosten"))) {
+      warnings.unshift("Het pakket van de uitbreiding is niet herkend.");
     }
     return {packageKey,items,warnings, ...(packageSwitch ? { packageSwitch } : {})};
   }

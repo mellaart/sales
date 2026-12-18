@@ -9,6 +9,65 @@ function load(file, dependencies, extra = '') {
   new Function('module','exports','require',code)(module,module.exports,name => name in dependencies ? dependencies[name] : name === '@/lib/protected-admin' ? load('lib/protected-admin.ts',{}) : require(name));
   return module.exports;
 }
+const { queueDealPlanningNotification } = load('lib/deal-planning-notification.ts', {
+  '@/lib/admin-api': { getServiceClient: () => ({}) },
+  '@/lib/asset-expansions': load('lib/asset-expansions.ts', {}),
+  '@/lib/price-settings-storage': { readStoredPricingConfig: async () => ({ pricingConfig: {
+    planningModuleKeys: ['rapportage'],
+    modules: [{ key: 'rapportage', name: 'Rapportage', workItems: ['Rapporten instellen'] }, { key: 'postnl', name: 'PostNL' }],
+  } }) },
+});
+
+test('stored pricing preserves planning selections and defaults to no selected modules', () => {
+  const { normalizePricingConfig } = load('lib/price-config.ts', {
+    '@/lib/pricing': load('lib/pricing.ts', {}),
+    '@/lib/development-lines': load('lib/development-lines.ts', {}),
+  });
+  assert.deepEqual(normalizePricingConfig({}).planningModuleKeys, []);
+  const saved = normalizePricingConfig({ planningModuleKeys: ['rapportage', 'rapportage', 'unknown'] });
+  assert.deepEqual(normalizePricingConfig(JSON.parse(JSON.stringify(saved))).planningModuleKeys, ['rapportage']);
+});
+
+test('planning mail is queued for selected modules and standalone miscellaneous work', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec("create table app_settings(key text primary key, payload jsonb, updated_at timestamptz default now())");
+    const approval = { id: 'approval', token_version: 1, accepted_at: '2026-12-11T09:00:00Z' };
+    const deal = { id: 'deal', customer_name: 'Voorbeeld BV', quote_title: 'Uitbreiding', modules: [{ key: 'rapportage', qty: 1 }] };
+    const quote = (lines) => ({ assetsExpansion: { administrationName: 'Vestiging Noord', lines } });
+    const modules = [{ group: 'Modules', label: 'Module-uitbreiding: Rapportage' }];
+    const miscellaneous = [{ group: 'Diversen', label: 'Consultancy op locatie', amount: 0 }];
+    assert.equal(await queueDealPlanningNotification(db, { ...deal, calculator_inputs: { quoteLayout: 'standard' } }, approval), null);
+    assert.equal(await queueDealPlanningNotification(db, {
+      ...deal, modules: [{ key: 'postnl', qty: 1 }], calculator_inputs: quote([...modules, ...miscellaneous]),
+    }, approval), null);
+
+    const eligible = { ...deal, calculator_inputs: quote(modules) };
+    const moduleKey = await queueDealPlanningNotification(db, eligible, approval);
+    assert.equal(await queueDealPlanningNotification(db, eligible, approval), moduleKey);
+    await queueDealPlanningNotification(db, { ...deal, modules: [], calculator_inputs: quote(miscellaneous) },
+      { ...approval, id: 'miscellaneous' }, 'without_approval');
+
+    let unavailable = true;
+    const messages = [];
+    const notifications = load('lib/deal-approval-notification.ts', {
+      '@/lib/local-db': { query: (sql, args) => db.query(sql, args) },
+      '@/lib/customer-intake-notification': { sendWithSendmail: async (_path, _sender, message) => {
+        if (unavailable) throw new Error('mail unavailable');
+        messages.push(message);
+      } },
+    });
+    assert.deepEqual(await notifications.deliverPendingApprovalNotifications(), { sent: 0, failed: 2 });
+    unavailable = false;
+    await Promise.all([notifications.deliverPendingApprovalNotifications(), notifications.deliverPendingApprovalNotifications()]);
+    assert.equal(messages.length, 2);
+    for (const message of messages) assert.match(message, /To: planning@troublefree\.nl/);
+    const bodies = messages.map((message) => Buffer.from(message.split('\r\n\r\n')[1], 'base64').toString());
+    assert.ok(bodies.some((body) => body.includes('Rapporten instellen') && body.includes('/deals/deal') && body.includes('Vestiging Noord')));
+    assert.ok(bodies.some((body) => body.includes('Consultancy op locatie') && body.includes('Doorgaan zonder akkoord')));
+  } finally { await db.close(); }
+});
+
 test('approval notifications survive mail failures, retry and avoid concurrent duplicates', async () => {
   const db = new PGlite();
   try {
@@ -51,27 +110,29 @@ test('acceptance saves both statuses and durable mail before attempting delivery
       '@/lib/deal-fulfillment-queue':load('lib/deal-fulfillment-queue.ts',{'@/lib/local-db':{}}),
       '@/lib/admin-tool-licenses':{...load('lib/admin-tool-licenses.ts', {'@/lib/local-db':{},'@/lib/deal-relation':load('lib/deal-relation.ts'),'@/lib/smart-trade-api':{}}),syncLicenseIncreases:async()=>{}},
       '@/lib/deal-approval-notification':{deliverPendingApprovalNotifications:async()=>{deliveryCalls++;throw new Error('mail failure')}},
+      '@/lib/deal-planning-notification':{queueDealPlanningNotification},
     }, '\nexport const testHash = snapshotHashFromDeal;');
-    const deal={id:'deal',user_id:'sales',customer_name:'Voorbeeld BV',quote_title:'Uitbreiding',package_name:'Uitbreiding',monthly_total:30.15,implementation_total:0,total_users:0,modules:[],calculator_inputs:{assetsExpansion:{relationId:22,lines:[{group:'Gebruikers',label:'Smart Trade Basic Extra gebruiker',quantity:2,cadence:'monthly'}]}}};
-    await db.query('insert into deals(id,user_id,customer_name,quote_title,package_name,monthly_total,implementation_total,total_users,modules,calculator_inputs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[deal.id,deal.user_id,deal.customer_name,deal.quote_title,deal.package_name,deal.monthly_total,0,0,'[]',JSON.stringify(deal.calculator_inputs)]);
+    const deal={id:'deal',user_id:'sales',customer_name:'Voorbeeld BV',quote_title:'Uitbreiding',package_name:'Uitbreiding',monthly_total:30.15,implementation_total:0,total_users:0,modules:[{key:'rapportage',qty:1}],calculator_inputs:{assetsExpansion:{relationId:22,lines:[{group:'Gebruikers',label:'Smart Trade Basic Extra gebruiker',quantity:2,cadence:'monthly'}]}}};
+    await db.query('insert into deals(id,user_id,customer_name,quote_title,package_name,monthly_total,implementation_total,total_users,modules,calculator_inputs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[deal.id,deal.user_id,deal.customer_name,deal.quote_title,deal.package_name,deal.monthly_total,0,0,JSON.stringify(deal.modules),JSON.stringify(deal.calculator_inputs)]);
     await db.query("insert into deal_approvals(id,deal_id,status,token_version,snapshot_hash,quote_snapshot,expires_at) values ('approval','deal','open',1,$1,'{}',now()+interval '1 day')",[approvalModule.testHash(deal)]);
     const request=new Request('https://example.test');
     const result=await approvalModule.acceptPublicDealApproval(request,'approval',1,{name:'Klant',email:'klant@example.test'});
     assert.equal(result.status,'accepted');
     assert.equal((await db.query("select payload from app_settings where key='deal-fulfillment:approval:1'")).rows[0].payload.actorId,'sales');
     assert.equal((await db.query('select accepted_by_name from deals')).rows[0].accepted_by_name,'Klant');
-    assert.equal((await db.query('select payload from app_settings')).rows[0].payload.status,'pending');
+    assert.equal((await db.query("select payload from app_settings where key='deal-approval-notification:approval:1'")).rows[0].payload.status,'pending');
+    assert.deepEqual((await db.query("select payload from app_settings where key='deal-approval-notification:planning:approval:1'")).rows[0].payload.planning.work,['Rapportage','  - Rapporten instellen']);
     await approvalModule.acceptPublicDealApproval(request,'approval',1,{name:'Other',email:'other@example.test'});
-    assert.equal((await db.query('select count(*) from app_settings')).rows[0].count,3);
+    assert.equal((await db.query('select count(*) from app_settings')).rows[0].count,4);
     assert.equal((await db.query("select payload from app_settings where key='admin-tool-license:deal'")).rows[0].payload.quantity,2);
     assert.equal((await db.query('select accepted_by_name from deals')).rows[0].accepted_by_name,'Klant');
-    assert.equal(deliveryCalls,2);
+    assert.equal(deliveryCalls,3);
     // Restore the denormalized deal status without changing the recorded consent.
     await db.exec("update deals set accepted_at = null, accepted_by_name = null, accepted_by_email = null");
     // The intentionally failing mail transport is allowed to report a recovery failure.
     await assert.rejects(() => approvalModule.recoverAcceptedDealApproval('approval',1), /mail failure/);
     assert.equal((await db.query('select accepted_by_name from deals')).rows[0].accepted_by_name,'Klant');
-    assert.equal((await db.query('select count(*) from app_settings')).rows[0].count,3);
+    assert.equal((await db.query('select count(*) from app_settings')).rows[0].count,4);
     assert.equal((await db.query("select payload from app_settings where key='admin-tool-license:deal'")).rows[0].payload.quantity,2);
     await db.exec("update deals set monthly_total = 50");
     await assert.rejects(() => approvalModule.recoverAcceptedDealApproval('approval',1), /gewijzigd/);

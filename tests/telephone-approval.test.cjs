@@ -31,7 +31,9 @@ test('telephone approval records matching deal and approval, preserves recorder 
  const source=fs.readFileSync('lib/deal-approval-server.ts','utf8');const fragment=source.slice(source.indexOf('export async function recordTelephoneDealApproval'));
  const code=ts.transpileModule(fragment,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const mod={exports:{}};
- new Function('exports','withTransaction','canManageDeal','createId','quoteSnapshotFromDeal','snapshotHashFromDeal','queueLicenseIncrease','syncLicenseIncreases','isProtectedAdminEmail','deliverPendingApprovalNotifications','queueDealFulfillment',code)(mod.exports,fn=>db.transaction(fn),()=>true,()=> 'approval',()=>({total:100}),()=> 'snapshot',license.queueLicenseIncrease,async()=>{},email=>email==='owner@test.nl',async()=>{},compile(fs.readFileSync('lib/deal-fulfillment-queue.ts','utf8'),{'@/lib/local-db':{}}).queueDealFulfillment);
+ const planningCalls=[];
+ const deliveredKeys=[];
+ new Function('exports','withTransaction','canManageDeal','createId','quoteSnapshotFromDeal','snapshotHashFromDeal','queueLicenseIncrease','syncLicenseIncreases','isProtectedAdminEmail','deliverPendingApprovalNotifications','queueDealFulfillment','queueDealPlanningNotification',code)(mod.exports,fn=>db.transaction(fn),()=>true,()=> 'approval',()=>({total:100}),()=> 'snapshot',license.queueLicenseIncrease,async()=>{},email=>email==='owner@test.nl',async(key)=>{deliveredKeys.push(key);},compile(fs.readFileSync('lib/deal-fulfillment-queue.ts','utf8'),{'@/lib/local-db':{}}).queueDealFulfillment,async(_client,_deal,approval,method)=>{planningCalls.push(method);return `planning:${approval.token_version}`;});
  const actor={user:{id:'user',email:'owner@test.nl'},profile:{full_name:'Owner'}};
  const first=await mod.exports.recordTelephoneDealApproval('deal',actor);
  assert.equal((await db.query("select * from app_settings where key like 'deal-approval-notification:telephone:%'")).rows.length,0);
@@ -77,6 +79,8 @@ test('telephone approval records matching deal and approval, preserves recorder 
  const manualAudit=(await db.query("select changes from audit_log where action='manual_approval'")).rows[0].changes;
  assert.equal(manualAudit.telephone_approval_reason.after,'Klantenmail ontvangen');
  const existing=(await db.query('select * from deal_approvals')).rows;assert.equal(existing.length,1);assert.equal(existing[0].status,'accepted');assert.equal(existing[0].snapshot_hash,'snapshot');
+ assert.deepEqual(planningCalls,['telephone','telephone','without_approval','without_approval','manual']);
+ assert.deepEqual(deliveredKeys.filter(key=>key.startsWith('planning:')),['planning:1','planning:2','planning:3','planning:4','planning:5']);
  }finally{await db.close();}
 });
 

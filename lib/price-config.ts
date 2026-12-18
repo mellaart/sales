@@ -88,6 +88,7 @@ export type ExpansionWorkItemConfig = {
 
 export type EditablePricingConfig = PricingCatalog & {
   pricingConfigVersion: number;
+  planningModuleKeys: string[];
   developmentHourlyRate: number;
   customerPortalOptions: CustomerPortalPriceOption[];
   smartConnectTiers: SmartConnectPriceTier[];
@@ -167,6 +168,7 @@ export function getDefaultModuleWorkItems(moduleName: string) {
 
 export const DEFAULT_PRICE_CONFIG: EditablePricingConfig = {
   pricingConfigVersion: PRICING_CONFIG_VERSION,
+  planningModuleKeys: [],
   implementationDayRate: IMPLEMENTATION_DAY_RATE,
   developmentHourlyRate: DEFAULT_DEVELOPMENT_HOURLY_RATE,
   packages: PACKAGES,
@@ -642,6 +644,7 @@ export function normalizePricingConfig(input: unknown): EditablePricingConfig {
   const source = input && typeof input === "object" ? (input as Partial<EditablePricingConfig>) : {};
   const packageByKey = mapByKey(source.packages);
   const moduleByKey = mapByKey(source.modules);
+  const planningModuleKeys = new Set(Array.isArray(source.planningModuleKeys) ? source.planningModuleKeys : []);
   const customerPortalByKey = mapByKey(source.customerPortalOptions);
   const serviceCostByKey = mapByKey(source.serviceCostOptions);
   const expansionWorkItemsByKey = mapByKey(source.expansionWorkItems);
@@ -661,6 +664,7 @@ export function normalizePricingConfig(input: unknown): EditablePricingConfig {
     ),
     packages: DEFAULT_PRICE_CONFIG.packages.map((fallback) => normalizePackage(packageByKey.get(fallback.key), fallback)),
     modules: DEFAULT_PRICE_CONFIG.modules.map((fallback) => normalizeModule(moduleByKey.get(fallback.key), fallback)),
+    planningModuleKeys: DEFAULT_PRICE_CONFIG.modules.filter(({ key }) => planningModuleKeys.has(key)).map(({ key }) => key),
     customerPortalOptions: DEFAULT_PRICE_CONFIG.customerPortalOptions.map((fallback) =>
       normalizeCustomerPortalOption(customerPortalByKey.get(fallback.key), fallback),
     ),

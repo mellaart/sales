@@ -19,6 +19,7 @@ import {
 
 import { deliverPendingApprovalNotifications } from "@/lib/deal-approval-notification";
 import { queueDealFulfillment } from "@/lib/deal-fulfillment-queue";
+import { queueDealPlanningNotification } from "@/lib/deal-planning-notification";
 
 const DEAL_APPROVAL_TTL_DAYS = 30;
 
@@ -509,6 +510,7 @@ export async function acceptPublicDealApproval(
   const name = asText(input.name, 200);
   const email = input.email.trim().toLowerCase().slice(0, 320);
 
+  let planningKey: string | null = null;
   const result = await withTransaction(async (client) => {
     const approvalResult = await client.query<DealApprovalRow>(
       `select *
@@ -582,6 +584,7 @@ export async function acceptPublicDealApproval(
     );
     await queueLicenseIncrease(client, deal);
     await queueDealFulfillment(client, updated, deal.user_id);
+    planningKey = await queueDealPlanningNotification(client, deal, updated);
     return updated;
   });
 
@@ -589,6 +592,7 @@ export async function acceptPublicDealApproval(
   // Mail errors must never undo the customer's agreement; failed jobs remain queued.
   await deliverPendingApprovalNotifications(`deal-approval-notification:${result.id}:${result.token_version}`)
     .catch(error => console.error("Akkoordmail kon niet worden verwerkt:", error));
+  if (planningKey) await deliverPendingApprovalNotifications(planningKey).catch(() => console.error("Planningsmail blijft in de wachtrij."));
   return toPublicSummary(result);
 }
 
@@ -678,6 +682,7 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
   const recordLabel = action === "manual" ? "Handmatig akkoord vastgelegd" : action === "telephone" ? "Telefonisch akkoord, vastgelegd" : "Zonder akkoord doorgezet";
   if (!exempt && (!reason || reason.length > 4000)) throw new Error("Een reden is verplicht (maximaal 4000 tekens).");
   let notificationKey: string | null = null;
+  let planningKey: string | null = null;
   const accepted = await withTransaction(async client => {
     // Same lock order as online approval: approval first, then deal.
     const current = await client.query<DealApprovalRow>("select * from public.deal_approvals where deal_id = $1 for update", [dealId]);
@@ -721,9 +726,11 @@ export async function recordTelephoneDealApproval(dealId: string, actor: Actor, 
     );
     await queueLicenseIncrease(client, deal);
     if (action !== "without_approval") await queueDealFulfillment(client, approval, actor.user.id);
+    planningKey = await queueDealPlanningNotification(client, deal, approval, action);
     return updated.rows[0];
   });
   if (notificationKey) await deliverPendingApprovalNotifications(notificationKey).catch(() => console.error("Akkoordmelding blijft in de wachtrij."));
+  if (planningKey) await deliverPendingApprovalNotifications(planningKey).catch(() => console.error("Planningsmail blijft in de wachtrij."));
   await syncLicenseIncreases(dealId).catch(() => console.error("Admintool-verwerking blijft in de wachtrij."));
   return accepted;
 }

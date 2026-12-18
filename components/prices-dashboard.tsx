@@ -252,6 +252,15 @@ export default function PricesDashboard() {
     }));
   }
 
+  function updateModulePlanning(moduleKey: string, checked: boolean) {
+    updateDraft((currentConfig) => ({
+      ...currentConfig,
+      planningModuleKeys: checked
+        ? [...new Set([...currentConfig.planningModuleKeys, moduleKey])]
+        : currentConfig.planningModuleKeys.filter((key) => key !== moduleKey),
+    }));
+  }
+
   function updateCustomerPortalOption(optionKey: string, monthlyPrice: number) {
     updateDraft((currentConfig) => ({
       ...currentConfig,
@@ -596,6 +605,7 @@ export default function PricesDashboard() {
                   <th className="price-table-money-cell">Prijs p/m</th>
                   <th>Geen pakketwissel</th>
                   <th className="price-table-checkbox-cell">Reiskosten</th>
+                  <th className="price-table-checkbox-cell">Planning</th>
                   <th className="price-table-money-cell">Setupkosten</th>
                 </tr>
               </thead>
@@ -639,6 +649,18 @@ export default function PricesDashboard() {
                           onChange={(event) => updateModule(moduleConfig.key, "requiresTravel", event.target.checked)}
                         />
                         Berekenen
+                      </label>
+                    </td>
+                    <td className="price-table-checkbox-cell">
+                      <label className="price-checkbox">
+                        <input
+                          type="checkbox"
+                          aria-label={`${moduleConfig.name} inplannen`}
+                          checked={draftConfig.planningModuleKeys.includes(moduleConfig.key)}
+                          disabled={!canEditPrices}
+                          onChange={(event) => updateModulePlanning(moduleConfig.key, event.target.checked)}
+                        />
+                        Inplannen
                       </label>
                     </td>
                     <td className="price-table-money-cell">

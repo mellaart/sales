@@ -4,7 +4,7 @@ import { sendWithSendmail } from "@/lib/customer-intake-notification";
 
 type QuoteDetails = { packageName?: string | null; totalUsers?: number | null; monthlyTotal?: number | null; implementationTotal?: number | null; modules?: unknown; calculatorInputs?: unknown };
 
-type Notification = { quoteDetails?: QuoteDetails; method?: string; buttonLabel?: string; reason?: string; quoteTitle?: string; dealId: string; customerName: string; acceptedAt: string; name: string; email: string; planning?: { work: string[]; administration?: string } };
+type Notification = { quoteDetails?: QuoteDetails; method?: string; buttonLabel?: string; reason?: string; quoteTitle?: string; dealId: string; customerName: string; acceptedAt: string; name: string; email: string; planning?: { work: string[]; administration?: string; quoteAuthor?: string | null } };
 const manualMethods = new Set(["manual", "telephone_override", "telephone", "without_approval"]);
 
 function quoteDetailText(details: QuoteDetails | undefined): string[] {
@@ -60,13 +60,16 @@ export function approvalNotificationMessage(input: Notification, recipient: stri
   const buttonLabel = input.buttonLabel || (input.method === "manual" ? "Handmatig akkoord vastleggen" : input.method === "without_approval" ? "Zonder akkoord doorzetten" : "Telefonisch akkoord vastleggen");
   const subject = input.planning ? "Werkzaamheden inplannen" : input.method === "manual" ? "Handmatig akkoord" : override ? "Zonder klantakkoord" : "Offerte akkoord";
   const content = (input.planning ? [
-    "Werkzaamheden inplannen", "",
+    "Hoi Planning,", "",
+    "Willen jullie de onderstaande werkzaamheden inplannen?", "",
     `Klant: ${input.customerName || "Onbekende klant"}`,
     ...(input.planning.administration ? [`Administratie: ${input.planning.administration}`] : []),
     `Offerte: ${input.quoteTitle || "Offerte Smart Trade"}`,
+    `Medewerker: ${input.planning.quoteAuthor || "Onbekend"}`,
     `Status: ${heading}`,
     `Vastgelegd op: ${date}`,
     "", "Werkzaamheden:", ...input.planning.work, "", `Bekijk de deal: ${url}`,
+    "", "Alvast bedankt!", "", "Groet,", "Smart Trade Sales",
   ] : [heading, "", `Klant: ${input.customerName || "Onbekende klant"}`, `Naam: ${input.name}`, `E-mailadres: ${input.email}`, `Vastgelegd op: ${date}`, ...(manual ? [`Gebruikte knop: ${buttonLabel}`, `Offerte: ${input.quoteTitle || ""}`, ...quoteDetailText(input.quoteDetails), "", `Reden: ${input.reason || ""}`] : []), "", `Bekijk de deal: ${url}`]).join("\n");
   return [
     `From: Smart Trade Sales <${sender}>`, `To: ${recipient}`,
@@ -103,6 +106,22 @@ export async function deliverPendingApprovalNotifications(onlyKey: string | null
     }
     try {
       const to = notification.planning ? "planning@troublefree.nl" : manual ? "Jesper@smarttrade.nl" : recipient;
+      if (notification.planning) {
+        const { rows: authors } = await query<{ name: string | null }>(
+          `select coalesce(
+             (select nullif(btrim(a.actor_name), '') from public.audit_log a
+              where a.entity_type = 'deals' and a.entity_id = d.id::text
+                and a.action = 'insert' and a.actor_id is not null
+              order by a.id asc limit 1),
+             nullif(btrim(d.sales_name), ''),
+             nullif(btrim(p.full_name), ''),
+             nullif(split_part(p.email, '@', 1), '')
+           ) as name
+           from public.deals d left join public.profiles p on p.id = d.user_id
+           where d.id = $1`, [notification.dealId],
+        );
+        notification.planning.quoteAuthor = authors[0]?.name;
+      }
       await sendWithSendmail(process.env.SALES_SENDMAIL_PATH || "/usr/sbin/sendmail", sender, approvalNotificationMessage(notification, to, sender));
       await query(`update public.app_settings set payload = (payload - 'error') || '{"status":"sent"}'::jsonb, updated_at = now() where key = $1`, [row.key]);
       sent++;

@@ -31,7 +31,16 @@ test('stored pricing preserves planning selections and defaults to no selected m
 test('planning mail is queued for selected modules and standalone miscellaneous work', async () => {
   const db = new PGlite();
   try {
-    await db.exec("create table app_settings(key text primary key, payload jsonb, updated_at timestamptz default now())");
+    await db.exec(`create table app_settings(key text primary key, payload jsonb, updated_at timestamptz default now());
+      create table deals(id text primary key, user_id text, sales_name text);
+      create table profiles(id text primary key, full_name text, email text);
+      create table audit_log(id integer primary key, actor_id text, actor_name text, action text, entity_type text, entity_id text);
+      insert into deals values ('deal', 'consultant', 'Huidige consultant'), ('legacy', 'consultant', 'Oorspronkelijke salesnaam');
+      insert into profiles values ('consultant', 'Huidige consultant', 'consultant@example.test');
+      insert into audit_log values
+        (1, null, 'Systeem', 'insert', 'deals', 'deal'),
+        (2, 'maker', 'Offertemaker', 'insert', 'deals', 'deal'),
+        (3, 'approver', 'Akkoordgever', 'manual_approval', 'deals', 'deal');`);
     const approval = { id: 'approval', token_version: 1, accepted_at: '2026-12-11T09:00:00Z' };
     const deal = { id: 'deal', customer_name: 'Voorbeeld BV', quote_title: 'Uitbreiding', modules: [{ key: 'rapportage', qty: 1 }] };
     const quote = (lines) => ({ assetsExpansion: { administrationName: 'Vestiging Noord', lines } });
@@ -45,7 +54,7 @@ test('planning mail is queued for selected modules and standalone miscellaneous 
     const eligible = { ...deal, calculator_inputs: quote(modules) };
     const moduleKey = await queueDealPlanningNotification(db, eligible, approval);
     assert.equal(await queueDealPlanningNotification(db, eligible, approval), moduleKey);
-    await queueDealPlanningNotification(db, { ...deal, modules: [], calculator_inputs: quote(miscellaneous) },
+    await queueDealPlanningNotification(db, { ...deal, id: 'legacy', modules: [], calculator_inputs: quote(miscellaneous) },
       { ...approval, id: 'miscellaneous' }, 'without_approval');
 
     let unavailable = true;
@@ -63,8 +72,15 @@ test('planning mail is queued for selected modules and standalone miscellaneous 
     assert.equal(messages.length, 2);
     for (const message of messages) assert.match(message, /To: planning@troublefree\.nl/);
     const bodies = messages.map((message) => Buffer.from(message.split('\r\n\r\n')[1], 'base64').toString());
-    assert.ok(bodies.some((body) => body.includes('Rapporten instellen') && body.includes('/deals/deal') && body.includes('Vestiging Noord')));
-    assert.ok(bodies.some((body) => body.includes('Consultancy op locatie') && body.includes('Doorgaan zonder akkoord')));
+    const moduleMail = bodies.find((body) => body.includes('Rapporten instellen'));
+    assert.match(moduleMail, /^Hoi Planning,\n\nWillen jullie de onderstaande werkzaamheden inplannen\?/);
+    assert.match(moduleMail, /Medewerker: Offertemaker/);
+    assert.match(moduleMail, /\/deals\/deal/);
+    assert.match(moduleMail, /Vestiging Noord/);
+    assert.match(moduleMail, /Alvast bedankt!/);
+    const miscMail = bodies.find((body) => body.includes('Consultancy op locatie'));
+    assert.match(miscMail, /Medewerker: Oorspronkelijke salesnaam/);
+    assert.match(miscMail, /Doorgaan zonder akkoord/);
   } finally { await db.close(); }
 });
 

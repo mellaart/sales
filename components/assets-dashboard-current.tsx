@@ -61,10 +61,12 @@ type RelationDetailResponse = {
   relation?: {
     postcode?: unknown;
   } | null;
+};
+
+type PrimaryContactResponse = {
   primaryContact?: {
     name?: unknown;
   } | null;
-  primaryContactError?: unknown;
 };
 
 type AssetModule = {
@@ -664,6 +666,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const [serviceCostQuantities, setServiceCostQuantities] = useState<Record<string, number>>(getInitialServiceCostQuantities);
   const [includeTravelCosts, setIncludeTravelCosts] = useState(true);
   const [travelPostcodePrefix, setTravelPostcodePrefix] = useState("");
+  const [loadingRelationPostcode, setLoadingRelationPostcode] = useState(false);
   const travelPostcodeManuallyEditedRef = useRef(false);
   const [dealContactName, setDealContactName] = useState("");
   const [contactPersonStatus, setContactPersonStatus] = useState("");
@@ -1074,6 +1077,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const totalTravelVisits = travelImplementationDays + extraTravelVisits;
   const canCalculateTravelCosts = totalTravelVisits > 0;
   const effectiveIncludeTravelCosts = !pinQuote && includeTravelCosts && canCalculateTravelCosts;
+  const waitingForTravelPostcode = effectiveIncludeTravelCosts && loadingRelationPostcode;
   const travelCostQuote = useMemo(
     () => getTravelCostQuoteForPostcode(pricingConfig, travelPostcodePrefix),
     [pricingConfig, travelPostcodePrefix],
@@ -1136,7 +1140,12 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     }
 
     if (loadingContactPerson) {
-      setTransferStatus("Wacht tot de relatiegegevens zijn opgehaald.");
+      setTransferStatus("Wacht tot de contactpersoon is opgehaald.");
+      return;
+    }
+
+    if (waitingForTravelPostcode) {
+      setTransferStatus("Wacht tot de postcode voor de reiskosten is opgehaald.");
       return;
     }
 
@@ -1335,6 +1344,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     relationRequestRef.current++;
     setLoadingAssets(false);
     setLoadingContactPerson(false);
+    setLoadingRelationPostcode(false);
 
     setSearchStatus("");
     setAssetStatus("");
@@ -1406,6 +1416,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setIncludeTravelCosts(true);
     travelPostcodeManuallyEditedRef.current = false;
     setTravelPostcodePrefix(normalizePostcodePrefix(relation.postcode ?? ""));
+    setLoadingRelationPostcode(true);
     setDealContactName("");
     setContactPersonStatus("Primaire contactpersoon wordt opgehaald...");
     setLoadingContactPerson(true);
@@ -1416,30 +1427,20 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setExtraTravelVisits(0);
     setImplementationAdjustment(0);
 
-    void fetch(`/api/smart-trade/relations/${encodeURIComponent(relation.id)}`)
+    const relationUrl = `/api/smart-trade/relations/${encodeURIComponent(relation.id)}`;
+    void fetch(`${relationUrl}?view=primary-contact`)
       .then(async (response) => {
-        const relationDetails = await response.json() as RelationDetailResponse & { error?: string };
-        if (!response.ok) throw new Error(relationDetails.error ?? "Relatiegegevens ophalen mislukt.");
+        if (!response.ok) throw new Error("Primaire contactpersoon ophalen mislukt.");
+        const { primaryContact } = await response.json() as PrimaryContactResponse;
         if (request !== relationRequestRef.current) return;
-        const primaryContactName = typeof relationDetails.primaryContact?.name === "string"
-          ? relationDetails.primaryContact.name.trim()
-          : "";
-        const relationPostcode = typeof relationDetails.relation?.postcode === "string"
-          ? relationDetails.relation.postcode
-          : null;
 
+        const primaryContactName = typeof primaryContact?.name === "string" ? primaryContact.name.trim() : "";
         setDealContactName(primaryContactName);
         setContactPersonStatus(
           primaryContactName
             ? ""
-            : relationDetails.primaryContactError
-              ? "Primaire contactpersoon kon niet worden opgehaald. Vul de naam voor deze deal handmatig in."
-              : "Geen primaire contactpersoon gevonden. Vul de naam voor deze deal handmatig in.",
+            : "Geen primaire contactpersoon gevonden. Vul de naam voor deze deal handmatig in.",
         );
-
-        if (relationPostcode && !travelPostcodeManuallyEditedRef.current) {
-          setTravelPostcodePrefix(normalizePostcodePrefix(relationPostcode));
-        }
       })
       .catch(() => {
         if (request === relationRequestRef.current) {
@@ -1448,6 +1449,20 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       })
       .finally(() => {
         if (request === relationRequestRef.current) setLoadingContactPerson(false);
+      });
+
+    void fetch(`${relationUrl}?view=relation`)
+      .then(async (response) => {
+        if (!response.ok) return;
+        const { relation: details } = await response.json() as RelationDetailResponse;
+        if (request !== relationRequestRef.current || travelPostcodeManuallyEditedRef.current) return;
+        if (typeof details?.postcode === "string" && details.postcode) {
+          setTravelPostcodePrefix(normalizePostcodePrefix(details.postcode));
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (request === relationRequestRef.current) setLoadingRelationPostcode(false);
       });
 
     try {
@@ -1549,7 +1564,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <button
               type="button"
               className="primary-button"
-              disabled={Boolean(attachmentDealId) || transferBusy || miscellaneousNeedsChoice || needsAdministration || loadingAssets || loadingContactPerson || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
+              disabled={Boolean(attachmentDealId) || transferBusy || miscellaneousNeedsChoice || needsAdministration || loadingAssets || loadingContactPerson || waitingForTravelPostcode || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
               onClick={() => void handleSendExpansionsToDeals()}
             >
               <FileText size={16} />
@@ -2296,6 +2311,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                     value={travelPostcodePrefix}
                     onChange={(event) => {
                       travelPostcodeManuallyEditedRef.current = true;
+                      setLoadingRelationPostcode(false);
                       setTravelPostcodePrefix(normalizePostcodePrefix(event.target.value));
                     }}
                     placeholder="Bijv. 22"

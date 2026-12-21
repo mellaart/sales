@@ -23,6 +23,19 @@ export async function GET(
       user: url.searchParams.get("user") ?? undefined,
       password: url.searchParams.get("password") ?? undefined,
     };
+    const responseOptions = { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } };
+    const view = url.searchParams.get("view");
+
+    if (view === "primary-contact") {
+      const primaryContact = await getPrimaryContactPersonForRelation(id, overrides);
+      return NextResponse.json({ primaryContact }, responseOptions);
+    }
+
+    if (view === "relation") {
+      const relation = await getRelationById(id, overrides);
+      return NextResponse.json({ relation }, responseOptions);
+    }
+
     const [relation, primaryContactResult] = await Promise.all([
       getRelationById(id, overrides),
       getPrimaryContactPersonForRelation(id, overrides)
@@ -39,7 +52,7 @@ export async function GET(
         primaryContact: primaryContactResult.primaryContact,
         primaryContactError: primaryContactResult.error,
       },
-      { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } },
+      responseOptions,
     );
   } catch (error) {
     return NextResponse.json(

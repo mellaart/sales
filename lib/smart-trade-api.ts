@@ -1054,15 +1054,11 @@ export async function getPrimaryContactPersonForRelation(
   const contactPersonsUrl = new URL(
     `${config.baseUrl.replace(/\/+$/, "")}/relations/${encodeURIComponent(id)}/contactpersons`,
   );
-  contactPersonsUrl.searchParams.set("per_page", "100");
+  contactPersonsUrl.searchParams.set("isPrimary", "true");
 
   const response = await fetchWithTimeout(contactPersonsUrl.toString(), headers, config.timeoutMs);
   const json = await readSmartTradeJson<SmartTradeContactPersonsApiResponse>(response);
-  const primaryRow = readContactPersonRows(json).find((row) => (
-    booleanValue(row.isPrimary) ||
-    booleanValue(row.isprimary) ||
-    booleanValue(row.is_primary)
-  ));
+  const [primaryRow] = readContactPersonRows(json);
 
   return primaryRow ? mapPrimaryContact(primaryRow) : null;
 }

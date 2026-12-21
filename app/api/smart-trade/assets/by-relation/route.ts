@@ -88,7 +88,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const snapshot = await getRelationAssetSnapshot(relationId, asOf);
+    const snapshot = await getRelationAssetSnapshot(relationId, asOf, Boolean(asOf) || url.searchParams.get("includeFuture") === "true");
     const assets = snapshot.assets.map(normalizePlannerAsset);
 
     return NextResponse.json(

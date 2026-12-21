@@ -179,7 +179,7 @@ export const PAGE_HELP: PageHelp[] = [
   {
     "path": "/assets",
     "title": "Assets",
-    "intro": "Bekijk de huidige assets van een debiteur voordat je een uitbreiding adviseert.",
+    "intro": "Bekijk de huidige en toekomstige assets van een debiteur voordat je een uitbreiding adviseert.",
     "sections": [
       {
         "title": "Assets: bestaande klant opzoeken",
@@ -193,12 +193,8 @@ export const PAGE_HELP: PageHelp[] = [
             "text": "Controleer het zoekresultaat en kies de bedoelde debiteur. Wacht tot de assets zijn geladen."
           },
           {
-            "title": "Kies eventueel een peildatum",
-            "text": "Laat Assets vanaf datum leeg voor de huidige assets. Kies een datum om assets te zien die dan aanwezig zijn of later starten."
-          },
-          {
             "title": "Bekijk de assetgroepen",
-            "text": "Controleer pakket, gebruikers, support en aanwezige modules. De pagina toont totalen per assetclass."
+            "text": "Controleer pakket, gebruikers, support en aanwezige modules. Actieve assets staan per assetclass gegroepeerd. Toekomstige assets zijn opvallend gekleurd en tonen hun startdatum."
           },
           {
             "title": "Bepaal wat erbij moet",
@@ -206,7 +202,7 @@ export const PAGE_HELP: PageHelp[] = [
           }
         ],
         "check": "Je weet welke onderdelen de klant al heeft en welke uitbreiding je gaat aanbieden.",
-        "tip": "Bij meerdere Smart Trade-pakketten toont de pagina de pakketgroep met het hoogste asset-ID. Controleer de administratie en de getoonde selectie."
+        "tip": "Bij meerdere actieve Smart Trade-pakketten gebruikt de offerteberekening de pakketgroep met het hoogste asset-ID binnen de gekozen administratie."
       },
       {
         "title": "Assets: uitbreiding naar Deals",

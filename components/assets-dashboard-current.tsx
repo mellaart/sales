@@ -85,6 +85,7 @@ type AssetRecord = {
   serialNumber: string | null;
   quantity?: number | null;
   modules: AssetModule[];
+  futureStartDate?: string | null;
   contractPricing?: { monthly: number | null; agreementCount: number };
 };
 
@@ -633,9 +634,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const modules = pricingConfig.modules;
   const supabase = getSupabaseClient();
   const [query, setQuery] = useState("");
-  const [assetDate, setAssetDate] = useState("");
-  const [loadedAssetDate, setLoadedAssetDate] = useState("");
-  const [availableAssetDates, setAvailableAssetDates] = useState<string[]>([]);
   const [relations, setRelations] = useState<RelationOption[]>([]);
   const [selectedRelation, setSelectedRelation] = useState<RelationOption | null>(null);
   const [selectedAdministration, setSelectedAdministration] = useState("");
@@ -685,14 +683,20 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     return () => controller.abort();
   }, []);
 
-  const relationCurrentPrices = useMemo(() => getRelationCurrentPrices(assets, pricingConfig), [assets, pricingConfig]);
+  const currentAssets = useMemo(() => assets.filter((asset) => !asset.futureStartDate), [assets]);
+  const relationCurrentPrices = useMemo(() => getRelationCurrentPrices(currentAssets, pricingConfig), [currentAssets, pricingConfig]);
   const administrationNames = useMemo(() => getPackageAdministrationNames(assets), [assets]);
   const needsAdministration = !pinQuote && administrationNames.length > 1 && !administrationNames.includes(selectedAdministration);
   const administrationAssets = useMemo(() => pinQuote ? assets : getAdministrationAssets(assets, selectedAdministration), [assets, selectedAdministration, pinQuote]);
-  const visibleAssets = useMemo(() => getVisibleAssets(administrationAssets), [administrationAssets]);
-  const assetClassTotals = useMemo(() => getAssetClassTotals(visibleAssets), [visibleAssets]);
-  const existingServiceCostCounts = useMemo(() => getServiceCostCounts(administrationAssets), [administrationAssets]);
-  const existingSmartConnectRows = useMemo(() => getSmartConnectRows(administrationAssets), [administrationAssets]);
+  const currentAdministrationAssets = useMemo(() => administrationAssets.filter((asset) => !asset.futureStartDate), [administrationAssets]);
+  const futureAdministrationAssets = useMemo(() => administrationAssets
+    .filter((asset) => asset.futureStartDate)
+    .sort((left, right) => left.futureStartDate!.localeCompare(right.futureStartDate!) || left.name.localeCompare(right.name)),
+    [administrationAssets]);
+  const visibleAssets = useMemo(() => getVisibleAssets(currentAdministrationAssets), [currentAdministrationAssets]);
+  const assetClassTotals = useMemo(() => getAssetClassTotals(currentAdministrationAssets), [currentAdministrationAssets]);
+  const existingServiceCostCounts = useMemo(() => getServiceCostCounts(currentAdministrationAssets), [currentAdministrationAssets]);
+  const existingSmartConnectRows = useMemo(() => getSmartConnectRows(currentAdministrationAssets), [currentAdministrationAssets]);
   const currentCustomerPortalKeys = useMemo(
     () => getCustomerPortalKeysFromAssets(visibleAssets, pricingConfig.customerPortalOptions),
     [pricingConfig.customerPortalOptions, visibleAssets],
@@ -1119,6 +1123,11 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       return;
     }
 
+    if (loadingContactPerson) {
+      setTransferStatus("Wacht tot de relatiegegevens zijn opgehaald.");
+      return;
+    }
+
     if (pinQuote && !isWorldlineQuoteValid(worldlineQuote)) {
       setTransferStatus("Controleer de Worldline-offerte: vul geldige bedragen en omschrijvingen in.");
       return;
@@ -1320,7 +1329,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setTransferStatus("");
     setSearching(true);
     setSelectedRelation(null);
-    setAvailableAssetDates([]);
     setAssets([]);
     setSelectedAdministration("");
     setExtraAdministrations(0);
@@ -1364,14 +1372,13 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     }
   }
 
-  async function handleSelectRelation(relation: RelationOption, requestedAssetDate = assetDate) {
+  async function handleSelectRelation(relation: RelationOption) {
     const request = ++relationRequestRef.current;
     setSelectedRelation(relation);
     setAssetStatus("");
     setTransferStatus("");
     setLoadingAssets(true);
     setAssets([]);
-    setAvailableAssetDates([]);
     setSelectedAdministration("");
     setExtraAdministrations(0);
     setInspectionAdministration(false);
@@ -1397,21 +1404,11 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setExtraTravelVisits(0);
     setImplementationAdjustment(0);
 
-    try {
-      const [assetsResult, relationResult] = await Promise.allSettled([
-        fetch(`/api/smart-trade/assets/by-relation?relationId=${encodeURIComponent(relation.id)}${requestedAssetDate ? `&asOf=${encodeURIComponent(requestedAssetDate)}` : ""}`)
-          .then(async (response) => ({ response, json: await response.json() })),
-        fetch(`/api/smart-trade/relations/${encodeURIComponent(relation.id)}`)
-          .then(async (response) => {
-            const json = await response.json() as RelationDetailResponse & { error?: string };
-            if (!response.ok) throw new Error(json.error ?? "Relatiegegevens ophalen mislukt.");
-            return json;
-          }),
-      ]);
-
-      if (request !== relationRequestRef.current) return;
-      if (relationResult.status === "fulfilled") {
-        const relationDetails = relationResult.value;
+    void fetch(`/api/smart-trade/relations/${encodeURIComponent(relation.id)}`)
+      .then(async (response) => {
+        const relationDetails = await response.json() as RelationDetailResponse & { error?: string };
+        if (!response.ok) throw new Error(relationDetails.error ?? "Relatiegegevens ophalen mislukt.");
+        if (request !== relationRequestRef.current) return;
         const primaryContactName = typeof relationDetails.primaryContact?.name === "string"
           ? relationDetails.primaryContact.name.trim()
           : "";
@@ -1431,12 +1428,22 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
         if (relationPostcode && !travelPostcodeManuallyEditedRef.current) {
           setTravelPostcodePrefix(normalizePostcodePrefix(relationPostcode));
         }
-      } else {
-        setContactPersonStatus("Primaire contactpersoon kon niet worden opgehaald. Vul de naam voor deze deal handmatig in.");
-      }
+      })
+      .catch(() => {
+        if (request === relationRequestRef.current) {
+          setContactPersonStatus("Primaire contactpersoon kon niet worden opgehaald. Vul de naam voor deze deal handmatig in.");
+        }
+      })
+      .finally(() => {
+        if (request === relationRequestRef.current) setLoadingContactPerson(false);
+      });
 
-      if (assetsResult.status === "rejected") throw assetsResult.reason;
-      const { response, json } = assetsResult.value;
+    try {
+      const params = new URLSearchParams({ relationId: relation.id });
+      if (!pinQuote) params.set("includeFuture", "true");
+      const response = await fetch(`/api/smart-trade/assets/by-relation?${params}`);
+      const json = await response.json();
+      if (request !== relationRequestRef.current) return;
 
       if (!response.ok) {
         setAssetStatus(json.error ?? "Assets ophalen mislukt.");
@@ -1444,30 +1451,24 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       }
 
       const nextAssets: AssetRecord[] = json.assets ?? [];
-      const nextVisibleAssets = getVisibleAssets(pinQuote ? nextAssets : getAdministrationAssets(nextAssets, ""));
+      const nextAdministrationAssets = pinQuote ? nextAssets : getAdministrationAssets(nextAssets, "");
+      const nextVisibleAssets = getVisibleAssets(nextAdministrationAssets.filter((asset) => !asset.futureStartDate));
       setAssets(nextAssets);
-      setLoadedAssetDate(requestedAssetDate);
-      setAvailableAssetDates(json.availableStartDates ?? []);
       setSelectedModuleKeys(applyModuleDependencies(getModuleKeysFromAssets(nextVisibleAssets, modules)));
       setSelectedCustomerPortalOptionKeys(getCustomerPortalKeysFromAssets(nextVisibleAssets, pricingConfig.customerPortalOptions));
 
-      if (nextAssets.length === 0) setAssetStatus(requestedAssetDate
-        ? `Geen assets gevonden voor ${relation.name} vanaf de gekozen datum.`
-        : `Geen actieve assets gevonden voor ${relation.name}. Kies een vanaf-datum om ook toekomstige assets te bekijken.`);
+      if (nextAssets.length === 0) setAssetStatus(`Geen assets gevonden voor ${relation.name}.`);
     } catch (error) {
       if (request !== relationRequestRef.current) return;
       setAssetStatus(error instanceof Error ? error.message : "Assets ophalen mislukt.");
     } finally {
-      if (request === relationRequestRef.current) {
-        setLoadingAssets(false);
-        setLoadingContactPerson(false);
-      }
+      if (request === relationRequestRef.current) setLoadingAssets(false);
     }
   }
 
   function handleSelectAdministration(name: string) {
     if (name === selectedAdministration) return;
-    const nextVisibleAssets = getVisibleAssets(getAdministrationAssets(assets, name));
+    const nextVisibleAssets = getVisibleAssets(getAdministrationAssets(assets, name).filter((asset) => !asset.futureStartDate));
     setSelectedAdministration(name);
     setExtraAdministrations(0);
     setInspectionAdministration(false);
@@ -1506,7 +1507,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <button
               type="button"
               className="primary-button"
-              disabled={Boolean(attachmentDealId) || transferBusy || miscellaneousNeedsChoice || needsAdministration || loadingAssets || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
+              disabled={Boolean(attachmentDealId) || transferBusy || miscellaneousNeedsChoice || needsAdministration || loadingAssets || loadingContactPerson || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
               onClick={() => void handleSendExpansionsToDeals()}
             >
               <FileText size={16} />
@@ -1584,36 +1585,6 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               {searching ? "Zoeken..." : "Zoeken"}
             </button>
           </form>
-
-          {!pinQuote ? (
-            <div className="stack-2" style={{ marginTop: 16 }}>
-              <label className="input-wrap">
-                <span className="input-label">Assets vanaf datum</span>
-                <input className="input" type="date" value={assetDate} onChange={(event) => setAssetDate(event.target.value)} />
-              </label>
-              <p className="subtext">Laat leeg voor de huidige assets. Kies een datum om alle assets te zien die dan aanwezig zijn of later starten. Voor latere assets gebruiken we de contractprijs op hun startdatum.</p>
-              {selectedRelation ? (
-                <div className={styles.assetDateActions}>
-                {availableAssetDates.length > 0 ? <label className={`input-wrap ${styles.assetDateSelect}`}>
-                  <span className="input-label">Startdatum uit assetgegevens kiezen</span>
-                  <select className="input" value="" onChange={(event) => {
-                    const date = event.target.value;
-                    if (!date) return;
-                    setAssetDate(date);
-                    void handleSelectRelation(selectedRelation, date);
-                  }}>
-                    <option value="">Kies een startdatum</option>
-                    {availableAssetDates.map((date) => <option key={date} value={date}>{date.split("-").reverse().join("-")}</option>)}
-                  </select>
-                </label> : null}
-                  <button type="button" className="secondary-button" disabled={loadingAssets} onClick={() => void handleSelectRelation(selectedRelation)}>
-                    {loadingAssets ? "Assets laden..." : "Assets vanaf datum laden"}
-                  </button>
-                </div>
-              ) : null}
-              {selectedRelation && !loadingAssets && !assetStatus ? <p className="subtext">{loadedAssetDate ? `Assets vanaf ${loadedAssetDate.split("-").reverse().join("-")}, inclusief assets die later starten.` : "Getoonde assets en contractprijzen: vandaag."}</p> : null}
-            </div>
-          ) : null}
 
           {relations.length > 0 ? (
             <div className={styles.relationResults}>
@@ -1730,7 +1701,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div>
               <div className="eyebrow">Stap 2</div>
               <h2 className="headline">{selectedRelation ? `Assets voor ${selectedAdministration || selectedRelation.name}` : "Assets"}</h2>
-              <p className="subtext">We tonen totalen per assetclass. Bij meerdere Smart Trade pakketten blijft alleen de pakketgroep met het hoogste asset-ID zichtbaar.</p>
+              <p className="subtext">Actieve assets staan per assetclass gegroepeerd. Toekomstige assets hebben een startdatum.</p>
             </div>
             <div className="icon-badge"><Boxes size={26} /></div>
           </div>
@@ -1741,8 +1712,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div className="empty-state">Kies eerst een relatie om assets te bekijken.</div>
           ) : assetStatus ? (
             <div className="empty-state">{assetStatus}</div>
-          ) : visibleAssets.length === 0 ? (
-            <div className="empty-state">Geen relevante assets gevonden voor {selectedRelation.name}.</div>
+          ) : administrationAssets.length === 0 ? (
+            <div className="empty-state">Geen assets gevonden voor {selectedRelation.name}.</div>
           ) : (
             <div className={styles.quoteRows}>
               {assetClassTotals.map((assetTotal) => (
@@ -1751,6 +1722,13 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                   <strong>{assetTotal.label}</strong>
                   <span>assetclass totaal</span>
                   <strong>{formatAssetQuantity(assetTotal.quantity)}</strong>
+                </div>
+              ))}
+              {futureAdministrationAssets.map((asset) => (
+                <div key={asset.id} className={`${styles.quoteRow} ${styles.futureAssetRow}`}>
+                  <span>{formatAssetQuantity(getAssetQuantity(asset))}x</span>
+                  <strong>{asset.name}</strong>
+                  <time dateTime={asset.futureStartDate!}>Start op {asset.futureStartDate!.split("-").reverse().join("-")}</time>
                 </div>
               ))}
             </div>

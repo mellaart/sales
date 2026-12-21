@@ -208,7 +208,8 @@ Een geaccepteerde uitbreidingsdeal met een herkenbare pakketregel kan via
 administratie en relatie begrenzen de selectie. De nieuwe assets starten op de
 startdatum van de deal; de oude assets krijgen de voorafgaande kalenderdatum als
 `decommissionedAt`. Al beëindigde assets worden niet opnieuw aangemaakt.
-Toekomstige assets tellen pas vanaf hun startdatum mee in het actuele assetoverzicht.
+Het assetoverzicht toont toekomstige assets met hun startdatum. Voor de huidige
+contractprijzen en uitbreidingsberekening tellen ze mee vanaf hun startdatum.
 
 Vóór externe wijzigingen bewaart Sales het plan met bronassets en datums in
 `app_settings` onder `deal-package-switch:<deal-id>`. Bronassets worden exclusief

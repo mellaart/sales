@@ -22,27 +22,6 @@
   white-space: nowrap;
 }
 
-.assetDateActions {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.assetDateSelect {
-  width: 300px;
-  max-width: 100%;
-}
-
-.assetDateActions select,
-.assetDateActions button {
-  min-height: 48px;
-}
-
-.assetDateActions button {
-  white-space: nowrap;
-}
-
 .relationResults {
   display: grid;
   gap: 12px;
@@ -404,6 +383,21 @@
   min-width: 0;
   color: var(--text-strong);
   overflow-wrap: anywhere;
+}
+
+.quoteRow.futureAssetRow {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+
+.futureAssetRow span:first-child {
+  background: color-mix(in srgb, var(--warning) 15%, transparent);
+  color: var(--warning);
+}
+
+.futureAssetRow time {
+  color: var(--warning);
+  font-weight: 650;
 }
 
 .quoteTotal {
@@ -891,7 +885,8 @@
   }
 
   .quoteRow span:not(:first-child),
-  .quoteRow strong:last-child {
+  .quoteRow strong:last-child,
+  .futureAssetRow time {
     grid-column: 2;
   }
 }

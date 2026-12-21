@@ -43,7 +43,9 @@ test('asset endpoint validates and forwards the selected reference date', async 
   });
   const run = date => route.GET(new Request('https://test.invalid/?relationId=2525&asOf=' + date));
   assert.equal((await run('2027-01-01')).body.asOf, '2027-01-01');
-  assert.deepEqual(calls, [['2525', '2027-01-01']]);
   assert.equal((await run('2027-02-30')).status, 400);
-  assert.equal(calls.length, 1);
+  const current = 'https://test.invalid/?relationId=2525';
+  assert.equal((await route.GET(new Request(current + '&includeFuture=true'))).body.asOf, null);
+  await route.GET(new Request(current));
+  assert.deepEqual(calls, [['2525', '2027-01-01', true], ['2525', undefined, true], ['2525', undefined, false]]);
 });

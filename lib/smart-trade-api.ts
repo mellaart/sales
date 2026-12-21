@@ -94,6 +94,7 @@ type AssetWithModules = {
   description: string | null;
   serialNumber: string | null;
   quantity: number | null;
+  futureStartDate: string | null;
   modules: AssetModule[];
   contractPricing: { monthly: number | null; agreementCount: number };
 };
@@ -844,8 +845,9 @@ function getAssetAgreements(asset: SmartTradeAssetRow): ContractAgreement[] | nu
   return value && Array.isArray(value.data) ? value.data : null;
 }
 
-function isWithinContractDates(value: { startsAt?: string | null; endsAt?: string | null }, now: number) {
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date(now));
+const assetCalendar = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" });
+
+function isWithinContractDates(value: { startsAt?: string | null; endsAt?: string | null }, now: number, today: string) {
   for (const [field, date] of [["startsAt", value.startsAt], ["endsAt", value.endsAt]] as const) {
     if (!date) continue;
     if (!Number.isFinite(Date.parse(date))) return null;
@@ -857,14 +859,14 @@ function isWithinContractDates(value: { startsAt?: string | null; endsAt?: strin
   return true;
 }
 
-function getContractMonthly(asset: SmartTradeAssetRow, contracts: Map<string, AssetContract | null>, now: number) {
+function getContractMonthly(asset: SmartTradeAssetRow, contracts: Map<string, AssetContract | null>, now: number, today: string) {
   const agreements = getAssetAgreements(asset);
   if (!agreements) return { monthly: null, agreementCount: 0 };
   let total = 0;
   const seen = new Set<string>();
   for (const agreement of agreements) {
     if (booleanValue(agreement.isConcept)) continue;
-    const active = isWithinContractDates(agreement, now);
+    const active = isWithinContractDates(agreement, now, today);
     if (active === false) continue;
     if (active === null || agreement.id === undefined || agreement.id === null) {
       return { monthly: null, agreementCount: agreements.length };
@@ -875,7 +877,7 @@ function getContractMonthly(asset: SmartTradeAssetRow, contracts: Map<string, As
     const contract = contracts.get(String(agreement.contract));
     if (!contract?.status) return { monthly: null, agreementCount: agreements.length };
     if (contract.status !== "active") continue;
-    const contractActive = isWithinContractDates(contract, now);
+    const contractActive = isWithinContractDates(contract, now, today);
     if (contractActive === false) continue;
     if (contractActive === null) return { monthly: null, agreementCount: agreements.length };
     const values = [agreement.rate, agreement.assetQuantity, agreement.discountPercentage];
@@ -891,7 +893,7 @@ function getContractMonthly(asset: SmartTradeAssetRow, contracts: Map<string, As
   return { monthly: Math.round((total + Number.EPSILON) * 100) / 100, agreementCount: agreements.length };
 }
 
-function mapAssetModules(asset: SmartTradeAssetRow, now: number) {
+function mapAssetModules(asset: SmartTradeAssetRow, now: number, today: string) {
   const agreements = getAssetAgreements(asset) ?? [];
   return agreements
     .filter((agreement) => agreement.id !== undefined && agreement.id !== null)
@@ -902,23 +904,20 @@ function mapAssetModules(asset: SmartTradeAssetRow, now: number) {
       return {
         id: String(agreement.id), name: moduleName,
         startsAt: agreement.startsAt ?? null, endsAt: agreement.endsAt ?? null,
-        active: !booleanValue(agreement.isConcept) && isWithinContractDates(agreement, now) === true,
+        active: !booleanValue(agreement.isConcept) && isWithinContractDates(agreement, now, today) === true,
       };
     });
 }
 
-function isAssetDecommissioned(asset: SmartTradeAssetRow, now: number, includeFuture = false) {
-  // Future replacements must not affect the current package or current prices.
-  if (!includeFuture && asset.commissionedAt && Date.parse(asset.commissionedAt) > now) return true;
+function isAssetDecommissioned(asset: SmartTradeAssetRow, now: number) {
   if (!asset.decommissionedAt) return false;
   const decommissionedAt = Date.parse(asset.decommissionedAt);
   // Uitgebruikname is het eerste tijdstip waarop het asset niet meer meetelt.
   return Number.isFinite(decommissionedAt) && decommissionedAt <= now;
 }
 
-function mapAssetRow(asset: SmartTradeAssetRow, assetClasses: Map<string, string>, now: number, contracts: Map<string, AssetContract | null>): AssetWithModules | null {
+function mapAssetRow(asset: SmartTradeAssetRow, assetClasses: Map<string, string>, pricingTime: number, pricingDay: string, futureStartDate: string | null, contracts: Map<string, AssetContract | null>): AssetWithModules | null {
   if (asset.id === undefined || asset.id === null) return null;
-  if (isAssetDecommissioned(asset, now)) return null;
 
   return {
     id: String(asset.id),
@@ -928,8 +927,9 @@ function mapAssetRow(asset: SmartTradeAssetRow, assetClasses: Map<string, string
     description: asset.description ?? null,
     serialNumber: asset.serialNumber ?? null,
     quantity: getAssetQuantity(asset),
-    modules: mapAssetModules(asset, now),
-    contractPricing: getContractMonthly(asset, contracts, now),
+    futureStartDate,
+    modules: mapAssetModules(asset, pricingTime, pricingDay),
+    contractPricing: getContractMonthly(asset, contracts, pricingTime, pricingDay),
   };
 }
 
@@ -937,21 +937,24 @@ export async function getAssetsWithModulesForRelation(_relationId: string | numb
   return (await getRelationAssetSnapshot(_relationId, asOf)).assets;
 }
 
-export async function getRelationAssetSnapshot(_relationId: string | number, asOf?: string) {
+export async function getRelationAssetSnapshot(_relationId: string | number, asOf?: string, includeFuture = Boolean(asOf)) {
   if (asOf && (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(Date.parse(asOf))
     || new Date(asOf).toISOString().slice(0, 10) !== asOf)) {
     throw new Error("Ongeldige peildatum. Gebruik een geldige datum (JJJJ-MM-DD).");
   }
   const now = asOf ? Date.parse(`${asOf}T00:00:00Z`) : Date.now();
-  const includeFuture = Boolean(asOf);
-  const pricingDate = (asset: SmartTradeAssetRow) => {
+  const getPricingTime = (asset: SmartTradeAssetRow) => {
     const start = Date.parse(asset.commissionedAt ?? "");
-    return includeFuture && Number.isFinite(start) ? Math.max(now, start) : now;
+    return start > now ? start : now;
+  };
+  const isEligible = (asset: SmartTradeAssetRow) => {
+    const pricingTime = getPricingTime(asset);
+    return (includeFuture || pricingTime === now) && !isAssetDecommissioned(asset, pricingTime);
   };
   const relationId = String(_relationId).trim();
   const config = getConfig();
   const headers = getHeaders(config);
-  const assetClasses = await getCachedAssetClasses(config, headers).catch(() => new Map<string, string>());
+  const assetClassesRequest = getCachedAssetClasses(config, headers).catch(() => new Map<string, string>());
 
   const assetsUrl = buildAssetsUrl(config.baseUrl, { owner: relationId, include: "contractAgreements" });
   let assets = await fetchAssetRows(assetsUrl, headers, config.timeoutMs);
@@ -962,27 +965,32 @@ export async function getRelationAssetSnapshot(_relationId: string | number, asO
 
   const availableStartDates = [...new Set(assets.map((asset) => asset.commissionedAt)
     .filter((date): date is string => Boolean(date) && Number.isFinite(Date.parse(date!)))
-    .map((date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam" }).format(new Date(date))))].sort();
-  assets = assets.filter((asset) => !isAssetDecommissioned(asset, now, includeFuture));
+    .map((date) => assetCalendar.format(new Date(date))))].sort();
+  assets = assets.filter(isEligible);
 
   const completeAssets: SmartTradeAssetRow[] = [];
-  for (const asset of assets) {
-    if (getAssetAgreements(asset) !== null) {
-      completeAssets.push(asset);
-      continue;
-    }
-    if (asset.id === undefined || asset.id === null) continue;
-    const detailUrl = new URL(`${config.baseUrl.replace(/\/+$/, "")}/assets/${encodeURIComponent(asset.id)}`);
-    detailUrl.searchParams.set("include", "contractAgreements");
-    const detailResponse = await fetchWithTimeout(detailUrl.toString(), headers, config.timeoutMs);
-    const detailJson = await readSmartTradeJson<{ data?: SmartTradeAssetRow }>(detailResponse);
-    if (!detailJson.data) throw new Error("Assetdetails ontbreken; de contractprijs kan niet volledig worden berekend.");
-    if (!isAssetDecommissioned(detailJson.data, now, includeFuture)) completeAssets.push(detailJson.data);
+  for (let index = 0; index < assets.length; index += 5) {
+    const batch = await Promise.all(assets.slice(index, index + 5).map(async (asset) => {
+      if (getAssetAgreements(asset) !== null || asset.id == null) return asset;
+
+      const detailUrl = new URL(`${config.baseUrl.replace(/\/+$/, "")}/assets/${encodeURIComponent(asset.id)}`);
+      detailUrl.searchParams.set("include", "contractAgreements");
+      const detailResponse = await fetchWithTimeout(detailUrl.toString(), headers, config.timeoutMs);
+      const detailJson = await readSmartTradeJson<{ data?: SmartTradeAssetRow }>(detailResponse);
+      if (!detailJson.data) throw new Error("Assetdetails ontbreken; de contractprijs kan niet volledig worden berekend.");
+      return detailJson.data;
+    }));
+    completeAssets.push(...batch.filter(isEligible));
   }
 
-  const contractIds = [...new Set(completeAssets.flatMap((asset) =>
+  const today = assetCalendar.format(now);
+  const pricedAssets = completeAssets.map((asset) => {
+    const time = getPricingTime(asset);
+    return { asset, time, day: time === now ? today : assetCalendar.format(time) };
+  });
+  const contractIds = [...new Set(pricedAssets.flatMap(({ asset, time, day }) =>
     (getAssetAgreements(asset) ?? []).filter((agreement) =>
-      !booleanValue(agreement.isConcept) && isWithinContractDates(agreement, pricingDate(asset)) === true,
+      !booleanValue(agreement.isConcept) && isWithinContractDates(agreement, time, day) === true,
     ).map((agreement) => agreement.contract).filter((id) => id !== undefined && id !== null).map(String),
   ))];
   const contracts = new Map<string, AssetContract | null>();
@@ -998,8 +1006,9 @@ export async function getRelationAssetSnapshot(_relationId: string | number, asO
       }
     }));
   }
-  const mappedAssets = completeAssets
-    .map((asset) => mapAssetRow(asset, assetClasses, pricingDate(asset), contracts))
+  const assetClasses = await assetClassesRequest;
+  const mappedAssets = pricedAssets
+    .map(({ asset, time, day }) => mapAssetRow(asset, assetClasses, time, day, time > now ? day : null, contracts))
     .filter((asset): asset is AssetWithModules => asset !== null);
   return { assets: mappedAssets, availableStartDates };
 }

@@ -14,7 +14,10 @@ const pricing = load('lib/pricing.ts');
 const dependencies = { ...pricing, ...load('lib/inspection-administrations.ts'), ...load('lib/asset-administrations.ts') };
 const source = fs.readFileSync('components/assets-dashboard-current.tsx', 'utf8');
 const helpers = source.slice(source.indexOf('const SMART_TRADE_ASSET_PREFIX'), source.indexOf('export default function AssetsDashboardCurrent'));
-const calculate = new Function(...Object.keys(dependencies), compile(helpers) + '\nreturn getRelationCurrentPrices;')(...Object.values(dependencies));
+const { getRelationCurrentPrices: calculate, getScheduledModuleDates } = new Function(
+  ...Object.keys(dependencies),
+  compile(helpers) + '\nreturn { getRelationCurrentPrices, getScheduledModuleDates };',
+)(...Object.values(dependencies));
 const pkg = (name, first, extra, support, supportExtra, includedModules) => ({ name, key: name.toLowerCase(), licenseFirst: first, licenseExtra: extra, supportFirst: support, supportExtra, includedModules });
 const config = {
   packages: [pkg('Basic', 100, 10, 20, 2, 0), pkg('Premium', 200, 20, 40, 4, 1)],
@@ -29,6 +32,26 @@ const alpha = [asset('Smart Trade Basic licentie (Alpha)'), asset('Smart Trade B
 const beta = [asset('Smart Trade Premium licentie (Beta)'), asset('Smart Trade Premium licentie extra gebruiker (Beta)', 1), asset('Smart Trade Premium module - Suite MKB koppeling (Beta)'), asset('Smart Trade Premium Klantportaal (Beta)'), asset('Smart Trade Premium connect (Beta)', 1, { assetClass: 'Smart Connect 2' })];
 const shared = [asset('CCV servicekosten', 3), asset('Smart Trade connect', 1, { assetClass: 'Smart Connect 1' })];
 const all = [...alpha, ...beta, ...shared];
+test('scheduled module dates use real module assets of the selected administration and exclude active modules', () => {
+  const modules = [{ key: 'ticketing', name: 'Ticketing' }, { key: 'hoveniersapp', name: 'Planningsapp' }];
+  const scheduled = (name, futureStartDate) => asset(name, 1, { futureStartDate });
+  const rows = [
+    ...alpha, ...beta,
+    scheduled('Smart Trade Basic module - Planningsapp (Alpha)', '2027-08-01'),
+    scheduled('Smart Trade Basic licentie Planningsapp gebruiker (Alpha)', '2027-02-01'),
+    scheduled('Smart Trade Basic module - Planningsapp (Alpha)', '2027-07-01'),
+    scheduled('Smart Trade Basic module - Ticketing (Alpha)', '2027-01-01'),
+    scheduled('Smart Trade Premium module - Planningsapp (Beta)', '2027-05-01'),
+  ];
+  assert.deepEqual(
+    [...getScheduledModuleDates(dependencies.getAdministrationAssets(rows, 'Alpha'), modules, ['ticketing'])],
+    [['hoveniersapp', '2027-07-01']],
+  );
+  assert.deepEqual(
+    [...getScheduledModuleDates(dependencies.getAdministrationAssets(rows, 'Beta'), modules, [])],
+    [['hoveniersapp', '2027-05-01']],
+  );
+});
 test('sums different packages, users, support, included modules, portals, connections and shared annual charges', () => {
   assert.deepEqual(calculate(all, config), { packageMonthly: 379, customerPortalMonthly: 50, smartConnectMonthly: 35, monthly: 464, annual: 150, source: 'catalog' });
 });

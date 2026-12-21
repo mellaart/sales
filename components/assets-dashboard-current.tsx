@@ -369,21 +369,29 @@ function getSortedModuleKeys(moduleKeys: string[], modules: ModuleConfig[] = MOD
   );
 }
 
+function getAssetModuleKeys(asset: AssetRecord, modules: ModuleConfig[]) {
+  if (!isSmartTradeAsset(asset) || !asset.name.toLowerCase().includes(" module - ")) return [];
+
+  const assetName = normalizeLabel(asset.name);
+  return modules.filter((moduleConfig) => assetName.includes(normalizeLabel(moduleConfig.name))).map((moduleConfig) => moduleConfig.key);
+}
+
 function getModuleKeysFromAssets(assets: AssetRecord[], modules: ModuleConfig[] = MODULES) {
-  const moduleKeys = new Set<string>();
+  return getSortedModuleKeys(assets.flatMap((asset) => getAssetModuleKeys(asset, modules)), modules);
+}
 
+function getScheduledModuleDates(assets: AssetRecord[], modules: ModuleConfig[], currentModuleKeys: string[]) {
+  const startDates = new Map<string, string>();
   for (const asset of assets) {
-    const assetName = asset.name.trimStart();
-    const normalizedAssetName = normalizeLabel(assetName);
+    if (!asset.futureStartDate) continue;
 
-    if (!isSmartTradeAsset(asset) || !assetName.toLowerCase().includes(" module - ")) continue;
-
-    for (const moduleConfig of modules) {
-      if (normalizedAssetName.includes(normalizeLabel(moduleConfig.name))) moduleKeys.add(moduleConfig.key);
+    for (const key of getAssetModuleKeys(asset, modules)) {
+      if (currentModuleKeys.includes(key)) continue;
+      const previousStartDate = startDates.get(key);
+      if (!previousStartDate || asset.futureStartDate < previousStartDate) startDates.set(key, asset.futureStartDate);
     }
   }
-
-  return getSortedModuleKeys(Array.from(moduleKeys), modules);
+  return startDates;
 }
 
 function getModulesByKeys(moduleKeys: string[], modules: ModuleConfig[] = MODULES) {
@@ -712,6 +720,10 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   );
 
   const currentModuleKeys = useMemo(() => applyModuleDependencies(getModuleKeysFromAssets(visibleAssets, modules)), [modules, visibleAssets]);
+  const scheduledModuleDates = useMemo(
+    () => getScheduledModuleDates(futureAdministrationAssets, modules, currentModuleKeys),
+    [futureAdministrationAssets, modules, currentModuleKeys],
+  );
   const selectedModules = useMemo(
     () => getEffectiveModulesByKeys(selectedModuleKeys, modules),
     [modules, selectedModuleKeys],
@@ -1490,6 +1502,36 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setTransferStatus("");
   }
 
+  function renderModuleOption(moduleConfig: ModuleConfig) {
+    const key = moduleConfig.key;
+    const startDate = scheduledModuleDates.get(key);
+    const selected = selectedModuleKeys.includes(key);
+    const current = currentModuleKeys.includes(key);
+    const scheduledRequirement = !startDate && !selected
+      ? applyModuleDependencies([key]).find((requiredKey) => scheduledModuleDates.has(requiredKey))
+      : undefined;
+    const className = startDate ? styles.moduleOptionScheduled : selected ? styles.moduleOptionSelected : "";
+
+    return (
+      <label key={key} className={`${styles.moduleOption} ${className}`}>
+        <input type="checkbox" checked={selected || Boolean(startDate)} disabled={Boolean(startDate || scheduledRequirement)} onChange={() => handleToggleModule(key)} />
+        <span>
+          <strong>{moduleConfig.name}</strong>
+          {startDate ? (
+            <time dateTime={startDate}>Ingepland vanaf {startDate.split("-").reverse().join("-")}</time>
+          ) : (
+            <>
+              <small>{moduleConfig.monthlyPrice > 0 ? `${euro.format(moduleConfig.monthlyPrice)} p/m` : "Gratis module"}</small>
+              {getModuleRuleNotes(moduleConfig, modules).map((note) => <small key={note}>{note}</small>)}
+              {scheduledRequirement ? <small>{getModuleName(scheduledRequirement, modules)} is ingepland</small> : null}
+            </>
+          )}
+        </span>
+        {current ? <em>huidig</em> : null}
+      </label>
+    );
+  }
+
   function renderTransferActionPanel() {
     return (
       <section className={`card panel ${styles.transferPanel}`}>
@@ -1856,10 +1898,15 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
 
           {!selectedRelation ? (
             <div className="empty-state">Kies eerst een relatie om modules te adviseren.</div>
-          ) : !selectedPackageName ? (
-            <div className="empty-state">Geen Smart Trade pakket gevonden voor deze relatie.</div>
           ) : !selectedPackage || !targetPackage ? (
-            <div className="empty-state">Geen pakketadvies beschikbaar.</div>
+            <>
+              {scheduledModuleDates.size > 0 ? (
+                <div className={styles.moduleGrid}>
+                  {modules.filter((moduleConfig) => scheduledModuleDates.has(moduleConfig.key)).map(renderModuleOption)}
+                </div>
+              ) : null}
+              <div className="empty-state">{selectedPackageName ? "Geen pakketadvies beschikbaar." : "Geen actief Smart Trade pakket gevonden voor deze relatie."}</div>
+            </>
           ) : (
             <div className={styles.modulePlanner}>
               <div className={styles.moduleSteps}>
@@ -1870,22 +1917,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               </div>
 
               <div className={styles.moduleGrid}>
-                {modules.map((moduleConfig) => {
-                  const selected = selectedModuleKeys.includes(moduleConfig.key);
-                  const current = currentModuleKeys.includes(moduleConfig.key);
-                  const moduleRuleNotes = getModuleRuleNotes(moduleConfig, modules);
-                  return (
-                    <label key={moduleConfig.key} className={`${styles.moduleOption} ${selected ? styles.moduleOptionSelected : ""}`}>
-                      <input type="checkbox" checked={selected} onChange={() => handleToggleModule(moduleConfig.key)} />
-                      <span>
-                        <strong>{moduleConfig.name}</strong>
-                        <small>{moduleConfig.monthlyPrice > 0 ? `${euro.format(moduleConfig.monthlyPrice)} p/m` : "Gratis module"}</small>
-                        {moduleRuleNotes.map((note) => <small key={note}>{note}</small>)}
-                      </span>
-                      {current ? <em>huidig</em> : null}
-                    </label>
-                  );
-                })}
+                {modules.map(renderModuleOption)}
               </div>
 
               <div className={styles.moduleAdvice}>

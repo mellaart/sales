@@ -678,6 +678,19 @@
   white-space: nowrap;
 }
 
+.moduleOption.moduleOptionScheduled {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+  cursor: default;
+  transform: none;
+}
+
+.moduleOptionScheduled time {
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 650;
+}
+
 .moduleAdvice {
   display: grid;
   gap: 14px;

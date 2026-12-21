@@ -1726,7 +1726,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
               ))}
               {futureAdministrationAssets.map((asset) => (
                 <div key={asset.id} className={`${styles.quoteRow} ${styles.futureAssetRow}`}>
-                  <span>{formatAssetQuantity(getAssetQuantity(asset))}x</span>
+                  <span>{getAssetQuantity(asset)}x</span>
                   <strong>{asset.name}</strong>
                   <time dateTime={asset.futureStartDate!}>Start op {asset.futureStartDate!.split("-").reverse().join("-")}</time>
                 </div>

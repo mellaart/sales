@@ -1013,7 +1013,11 @@ export async function getRelationAssetSnapshot(_relationId: string | number, asO
   return { assets: mappedAssets, availableStartDates };
 }
 
-export async function getRelationById(relationId: string | number, overrides?: Partial<Pick<SmartTradeConfig, "baseUrl" | "company" | "user" | "password" | "timeoutMs">>) {
+export async function getRelationById(
+  relationId: string | number,
+  overrides?: Partial<Pick<SmartTradeConfig, "baseUrl" | "company" | "user" | "password" | "timeoutMs">>,
+  { includeCustomFields = true } = {},
+) {
   const id = String(relationId).trim();
   if (!id) throw new Error("relationId is verplicht.");
 
@@ -1021,7 +1025,7 @@ export async function getRelationById(relationId: string | number, overrides?: P
   const headers = getHeaders(config);
 
   const relationUrl = new URL(`${config.baseUrl.replace(/\/+$/, "")}/relations/${encodeURIComponent(id)}`);
-  relationUrl.searchParams.set("include", "contactAddress,customFields");
+  relationUrl.searchParams.set("include", includeCustomFields ? "contactAddress,customFields" : "contactAddress");
   const response = await fetchWithTimeout(relationUrl.toString(), headers, config.timeoutMs);
   const json = await readSmartTradeJson<{ data?: SmartTradeRelationDetail | null }>(response);
 

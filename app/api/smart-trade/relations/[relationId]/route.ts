@@ -32,7 +32,7 @@ export async function GET(
     }
 
     if (view === "relation") {
-      const relation = await getRelationById(id, overrides);
+      const relation = await getRelationById(id, overrides, { includeCustomFields: false });
       return NextResponse.json({ relation }, responseOptions);
     }
 

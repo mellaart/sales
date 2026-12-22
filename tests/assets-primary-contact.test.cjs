@@ -45,7 +45,10 @@ test('contact and relationship views fetch independently, with the combined view
     'next/server': { NextResponse: { json: (body, options) => ({ body, ...options }) } },
     '@/lib/smart-trade-api': {
       getPrimaryContactPersonForRelation: async () => { calls.push('contact'); return contact; },
-      getRelationById: async () => { calls.push('relation'); return relation; },
+      getRelationById: async (_id, _overrides, options) => {
+        calls.push(options?.includeCustomFields === false ? 'relation without custom fields' : 'relation');
+        return relation;
+      },
     },
   });
   const request = (query = '') => GET(new Request(`https://example.test/relations/42${query}`), {
@@ -54,7 +57,28 @@ test('contact and relationship views fetch independently, with the combined view
   assert.deepEqual((await request('?view=primary-contact')).body, { primaryContact: contact });
   assert.deepEqual(calls.splice(0), ['contact']);
   assert.deepEqual((await request('?view=relation')).body, { relation });
-  assert.deepEqual(calls.splice(0), ['relation']);
+  assert.deepEqual(calls.splice(0), ['relation without custom fields']);
   assert.deepEqual((await request()).body, { relation, primaryContact: contact, primaryContactError: null });
   assert.deepEqual(calls, ['relation', 'contact']);
+});
+
+test('a postcode on contactAddress needs neither custom fields nor an address fallback', async () => {
+  const includes = [];
+  const api = load('lib/smart-trade-api.ts', {}, {
+    process: { env: {
+      SMART_TRADE_API_BASE_URL: 'https://example.test/v3/api',
+      SMART_TRADE_COMPANY_KEY: 'test',
+      SMART_TRADE_API_USER: 'test',
+      SMART_TRADE_API_PASSWORD: 'test',
+    } },
+    fetch: async (url) => {
+      const request = new URL(url);
+      assert.equal(request.pathname, '/v3/api/relations/2499');
+      includes.push(request.searchParams.get('include'));
+      return Response.json({ data: { id: 2499, contactAddress: { data: { postcode: '1234AB' } } } });
+    },
+  });
+  assert.equal((await api.getRelationById('2499', undefined, { includeCustomFields: false })).postcode, '1234AB');
+  await api.getRelationById('2499');
+  assert.deepEqual(includes, ['contactAddress', 'contactAddress,customFields']);
 });

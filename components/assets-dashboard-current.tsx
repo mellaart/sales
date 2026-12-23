@@ -237,6 +237,17 @@ function hasSupportAsset(assets: AssetRecord[]) {
   return assets.some((asset) => asset.name.toLowerCase().includes("support"));
 }
 
+function getScheduledSupportDate(futureAssets: AssetRecord[]) {
+  const support = futureAssets.find((asset) => {
+    const packageName = getSmartTradePackageName(asset);
+    if (!packageName) return false;
+    const packagePrefix = `${SMART_TRADE_ASSET_PREFIX}${packageName}`;
+    const assetType = asset.name.trimStart().slice(packagePrefix.length).trim();
+    return /^supportcontract(?:\s*\([^()]+\))*$/i.test(assetType);
+  });
+  return support?.futureStartDate ?? null;
+}
+
 function isExtraUserLicenseAsset(asset: AssetRecord, packageName: string) {
   const assetName = asset.name.trimStart().toLowerCase();
   const packagePrefix = `${SMART_TRADE_ASSET_PREFIX}${packageName}`.toLowerCase();
@@ -806,6 +817,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     : "Prijzen per servicekostenregel";
 
   const shouldIncludeSupport = useMemo(() => hasSupportAsset(visibleAssets), [visibleAssets]);
+  const scheduledSupportDate = shouldIncludeSupport ? null : getScheduledSupportDate(futureAdministrationAssets);
   const existingExtraUserCount = useMemo(
     () => getExtraUserLicenseCount(visibleAssets, selectedPackageName),
     [selectedPackageName, visibleAssets],
@@ -1818,7 +1830,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                     <div className={styles.assetTitle}>Extra gebruiker offerte</div>
                     <div className={styles.assetMeta}>Pakket: Smart Trade {offerPackage?.name ?? selectedPackage.name}</div>
                   </div>
-                  <StatusPill tone={shouldIncludeSupport ? "success" : "warning"}>{shouldIncludeSupport ? "met support" : "zonder support"}</StatusPill>
+                  <StatusPill tone={shouldIncludeSupport ? "success" : "warning"}>{shouldIncludeSupport ? "met support" : scheduledSupportDate ? "support ingepland" : "zonder support"}</StatusPill>
                 </div>
 
                 <label className={styles.upsellUserInput}>
@@ -1864,7 +1876,17 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
                 <div className={styles.quoteTotal}><span>Maandelijkse uitbreiding</span><strong>{euro.format(upsellMonthlyTotal)} p/m</strong></div>
               </div>
 
-              {!shouldIncludeSupport ? (
+              {scheduledSupportDate ? (
+                <div className={`${styles.upsellPanel} ${styles.supportOfferPanel}`}>
+                  <label className={`${styles.moduleOption} ${styles.moduleOptionScheduled}`}>
+                    <input type="checkbox" checked disabled />
+                    <span>
+                      <strong>Supportcontract</strong>
+                      <time dateTime={scheduledSupportDate}>Ingepland vanaf {scheduledSupportDate.split("-").reverse().join("-")}</time>
+                    </span>
+                  </label>
+                </div>
+              ) : !shouldIncludeSupport ? (
                 <div className={`${styles.upsellPanel} ${styles.supportOfferPanel}`}>
                   <div className={styles.upsellSummary}>
                     <div>

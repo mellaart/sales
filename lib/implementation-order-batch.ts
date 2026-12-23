@@ -8,6 +8,38 @@ export type ModuleOrderPayload = {
 };
 export type CreatedModuleOrder = { orderId: string; reference: string };
 
+export async function linkImplementationOrderProject(orderId: string, ticketId: string) {
+  const projectId = Number(ticketId);
+  if (!Number.isSafeInteger(projectId) || projectId <= 0) throw new Error("Ongeldig ticketnummer voor Project.");
+  const { baseUrl } = getSmartTradePullConfig("live");
+  const url = `${baseUrl.replace(/\/+$/, "")}/orders/${encodeURIComponent(orderId)}?include=project`;
+  const headers = getSmartTradePullHeaders("live", { "content-type": "application/json" });
+
+  async function readProject() {
+    const response = await fetchWithSmartTradeTimeout(url, headers, "live");
+    if (!response.ok) throw new Error(`Verkooporder uitlezen mislukt (status ${response.status}).`);
+    const { data } = await response.json();
+    if (String(data?.id) !== orderId) throw new Error("Smart Trade gaf een onverwachte verkooporder terug.");
+    const project = data.project;
+    return project?.id ?? project;
+  }
+
+  const currentProject = await readProject();
+  if (String(currentProject) === ticketId) return;
+  if (currentProject != null && currentProject !== 0 && currentProject !== "0") {
+    throw new Error("De verkooporder heeft al een ander project.");
+  }
+
+  const response = await fetchWithSmartTradeTimeout(url, headers, "live", {
+    method: "PUT",
+    body: JSON.stringify({ project: projectId }),
+  });
+  if (!response.ok) throw new Error(`Project bijwerken mislukt (status ${response.status}).`);
+  if (String(await readProject()) !== ticketId) {
+    throw new Error("Smart Trade heeft het ticketnummer in Project niet bevestigd.");
+  }
+}
+
 /** Persist every confirmed order before attempting the next one. A partial or
  * ambiguous batch remains claimed, so retrying cannot duplicate invoices. */
 export async function createImplementationOrderBatch(

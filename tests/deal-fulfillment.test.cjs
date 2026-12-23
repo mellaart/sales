@@ -56,12 +56,18 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     `);
     const calls = [];
     let ticketAllowed = false;
+    let orderProject = null;
+    let writeProject = false;
     const trade = {
       getSmartTradePullConfig: () => ({ baseUrl: 'https://example.test' }),
       getSmartTradePullHeaders: () => ({}),
-      fetchWithSmartTradeTimeout: async (url, headers, environment, request) => {
-        calls.push({ url, body: JSON.parse(request.body) });
+      fetchWithSmartTradeTimeout: async (url, headers, environment, request = { method: 'GET' }) => {
+        calls.push({ url, method: request.method, body: request.body && JSON.parse(request.body) });
         if (url.endsWith('/orders')) return Response.json({ data: { id: 444 } });
+        if (url.endsWith('/orders/444?include=project')) {
+          if (request.method === 'PUT' && writeProject) orderProject = JSON.parse(request.body).project;
+          return Response.json({ data: { id: 444, project: orderProject ? { id: orderProject } : null } });
+        }
         return ticketAllowed ? Response.json({ data: { id: 456 } }) : new Response(null, { status: 403 });
       },
     };
@@ -113,27 +119,48 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     await db.exec("update profiles set employee_relation_id=22 where id='consultant'");
     await reschedule();
     await worker.processApprovedDeals();
-    assert.deepEqual(await current(), { status: 'done', orderIds: ['444'], ticketId: '456', message: undefined });
-    assert.equal(calls.length, 3, 'only the rejected ticket is retried');
+    assert.equal((await current()).status, 'waiting', 'an acknowledged update still needs read-back confirmation');
+    assert.equal((await current()).ticketId, '456');
+    assert.match((await current()).message, /Project op verkooporder 444/);
+    assert.equal(calls.length, 6);
     assert.equal(calls[2].body.employee, 22);
+    assert.equal(calls[4].method, 'PUT');
+    assert.deepEqual(calls[4].body, { project: 456 });
+
+    orderProject = 987;
+    await reschedule();
     await worker.processApprovedDeals();
-    assert.equal(calls.length, 3, 'confirmed work is never repeated');
+    assert.equal((await current()).status, 'waiting');
+    assert.equal(calls.length, 7, 'a different project on the order is preserved');
+    assert.equal(orderProject, 987);
+
+    orderProject = null;
+    writeProject = true;
+    await reschedule();
+    await worker.processApprovedDeals();
+    assert.deepEqual(await current(), { status: 'done', orderIds: ['444'], ticketId: '456', message: undefined });
+    assert.equal(orderProject, 456);
+    assert.deepEqual(calls.slice(7).map(call => call.method), ['GET', 'PUT', 'GET'], 'retry only updates the existing order');
+    await worker.processApprovedDeals();
+    assert.equal(calls.length, 10, 'confirmed work is never repeated');
 
     await db.exec("update deal_approvals set token_version=2; update deals set implementation_total=200");
     await db.transaction(tx => queue.queueDealFulfillment(tx, { ...approval, token_version: 2 }, 'consultant'));
     await worker.processApprovedDeals();
     assert.deepEqual((await db.query("select payload->>'status' as status from app_settings where key='deal-fulfillment:approval:2'")).rows, [{ status: 'stale' }]);
-    assert.equal(calls.length, 3, 'changed offers do not generate external orders');
+    assert.equal(calls.length, 10, 'changed offers do not generate external orders');
 
     await db.exec("delete from app_settings where key in ('deal-order:deal','deal-ticket:deal'); update implementations set smart_trade_order_id=null; update deal_approvals set token_version=3, snapshot_hash='100'");
+    orderProject = null;
     await db.query("update deals set implementation_total=100, calculator_inputs=$1", [JSON.stringify({
       quoteLayout: 'miscellaneous',
       assetsExpansion: { lines: [{ group: 'Diversen', cadence: 'once', miscellaneousKind: 'development', quantity: 1, label: 'Koppeling op maat', amount: 100 }] },
     })]);
     await db.transaction(tx => queue.queueDealFulfillment(tx, { ...approval, token_version: 3 }, 'sales'));
     await worker.processApprovedDeals();
-    assert.equal(calls.length, 5);
-    assert.equal(calls[3].body.lines[0].article, 390);
-    assert.equal(calls[4].body.mainTask.assignedTo.team, 1);
+    assert.equal(calls.length, 15);
+    assert.equal(calls[10].body.lines[0].article, 390);
+    assert.equal(calls[11].body.mainTask.assignedTo.team, 1);
+    assert.equal(orderProject, 456);
   } finally { await db.close(); }
 });

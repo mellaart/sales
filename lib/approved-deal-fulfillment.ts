@@ -3,7 +3,7 @@ import { snapshotHashFromDeal } from "@/lib/deal-approval-server";
 import type { DealFulfillmentStatus } from "@/lib/deal-fulfillment-queue";
 import { getDealRelationId } from "@/lib/deal-relation";
 import { getImplementationModuleOrders, getImplementationOrderBreakdown, getMiscellaneousOrderLines } from "@/lib/implementation-order";
-import { createImplementationOrderBatch, type CreatedModuleOrder } from "@/lib/implementation-order-batch";
+import { createImplementationOrderBatch, linkImplementationOrderProject, type CreatedModuleOrder } from "@/lib/implementation-order-batch";
 import { createImplementationTicket, readImplementationTicket } from "@/lib/implementation-ticket-creation";
 import { createId, query } from "@/lib/local-db";
 import { readStoredPricingConfig } from "@/lib/price-settings-storage";
@@ -25,6 +25,23 @@ type OrderBatch = { status?: string; orders?: CreatedModuleOrder[]; orderId?: st
 const waiting = (message: string, orders: CreatedModuleOrder[] = []): DealFulfillmentStatus => ({
   status: "waiting", message, orderIds: orders.map(order => order.orderId),
 });
+
+async function finishTicket(orders: CreatedModuleOrder[], ticketId: string, billingOrderId?: string) {
+  const orderIds = orders.map(order => order.orderId);
+  if (billingOrderId) {
+    try {
+      if (!orderIds.includes(billingOrderId)) throw new Error("De kostenorder hoort niet bij deze offerte.");
+      await linkImplementationOrderProject(billingOrderId, ticketId);
+    } catch (error) {
+      console.error("Project op verkooporder niet bevestigd:", error);
+      return {
+        ...waiting(`Het ticket is aangemaakt. Controleer het veld Project op verkooporder ${billingOrderId}.`, orders),
+        ticketId,
+      };
+    }
+  }
+  return { status: "done", orderIds, ticketId } as const;
+}
 
 async function loadApprovedDeal(job: Job) {
   const { rows } = await query<Deal>(
@@ -109,7 +126,10 @@ async function fulfill(job: Job): Promise<DealFulfillmentStatus> {
      where deal_id=$1 and smart_trade_order_id is null`,
     [deal.id, orderIds.join(", "), savedBatch?.updated_at ?? null],
   );
-  if (linked.ticket?.ticketId) return { status: "done", orderIds, ticketId: linked.ticket.ticketId };
+  if (linked.ticket?.ticketId) {
+    const billingOrderId = linked.ticket.orderId ?? linked.ticket.billingOrder?.toString();
+    return finishTicket(orders, linked.ticket.ticketId, billingOrderId);
+  }
   if (linked.ticket) return waiting("Controleer de eerdere ticketpoging in Troublefree.", orders);
   if (!relation) return waiting("Wacht op de gekoppelde klantrelatie in Smart Trade.", orders);
   const billingOrder = orders.find(order => /^[1-9][0-9]*$/.test(order.orderId) && Number.isSafeInteger(Number(order.orderId)));
@@ -127,7 +147,7 @@ async function fulfill(job: Job): Promise<DealFulfillmentStatus> {
       orderReference: billingOrder.reference, packageName: deal.package_name,
     });
     if ("error" in ticket) return waiting(ticket.error, orders);
-    return { status: "done", orderIds, ticketId: ticket.ticketId };
+    return finishTicket(orders, ticket.ticketId, ticket.orderId);
   } catch (error) {
     console.error("Automatisch implementatieticket niet bevestigd:", error);
     return waiting("De ticketaanmaak is nog niet bevestigd. Controleer de ticketstatus in Troublefree.", orders);

@@ -14,9 +14,9 @@ const pricing = load('lib/pricing.ts');
 const dependencies = { ...pricing, ...load('lib/inspection-administrations.ts'), ...load('lib/asset-administrations.ts') };
 const source = fs.readFileSync('components/assets-dashboard-current.tsx', 'utf8');
 const helpers = source.slice(source.indexOf('const SMART_TRADE_ASSET_PREFIX'), source.indexOf('export default function AssetsDashboardCurrent'));
-const { getRelationCurrentPrices: calculate, getScheduledModuleDates } = new Function(
+const { getRelationCurrentPrices: calculate, getScheduledModuleDates, getVisibleAssets, getVisibleFutureAssets } = new Function(
   ...Object.keys(dependencies),
-  compile(helpers) + '\nreturn { getRelationCurrentPrices, getScheduledModuleDates };',
+  compile(helpers) + '\nreturn { getRelationCurrentPrices, getScheduledModuleDates, getVisibleAssets, getVisibleFutureAssets };',
 )(...Object.values(dependencies));
 const pkg = (name, first, extra, support, supportExtra, includedModules) => ({ name, key: name.toLowerCase(), licenseFirst: first, licenseExtra: extra, supportFirst: support, supportExtra, includedModules });
 const config = {
@@ -32,6 +32,29 @@ const alpha = [asset('Smart Trade Basic licentie (Alpha)'), asset('Smart Trade B
 const beta = [asset('Smart Trade Premium licentie (Beta)'), asset('Smart Trade Premium licentie extra gebruiker (Beta)', 1), asset('Smart Trade Premium module - Suite MKB koppeling (Beta)'), asset('Smart Trade Premium Klantportaal (Beta)'), asset('Smart Trade Premium connect (Beta)', 1, { assetClass: 'Smart Connect 2' })];
 const shared = [asset('CCV servicekosten', 3), asset('Smart Trade connect', 1, { assetClass: 'Smart Connect 1' })];
 const all = [...alpha, ...beta, ...shared];
+test('the overview includes Smart Trade and service costs while excluding unrelated current and future assets', () => {
+  const active = [
+    asset('Smart Trade Basic licentie (Alpha)'),
+    asset('Smart Trade Premium licentie (Alpha)'),
+    asset('Smart Trade connect (Alpha)'),
+    asset('CCV servicekosten'),
+    asset('YOMANI', 1, { assetClassId: '401' }),
+    asset('Printspooler'),
+    asset('Hosting pakket'),
+  ];
+  assert.deepEqual(getVisibleAssets(active).map(a => a.name), [
+    'CCV servicekosten', 'Smart Trade connect (Alpha)', 'Smart Trade Premium licentie (Alpha)', 'YOMANI',
+  ]);
+  const future = [
+    asset('Smart Trade Enterprise licentie (Alpha)', 1, { futureStartDate: '2027-07-01' }),
+    asset('Smart Trade Premium module - Ticketing (Alpha)', 1, { futureStartDate: '2027-03-01' }),
+    asset('Toekomstige terminal', 1, { assetClassId: '114', futureStartDate: '2027-04-01' }),
+    asset('SSL certificaat', 1, { futureStartDate: '2027-01-01' }),
+  ];
+  assert.deepEqual(getVisibleFutureAssets([...active, ...future]).map(a => a.name), [
+    'Smart Trade Premium module - Ticketing (Alpha)', 'Toekomstige terminal', 'Smart Trade Enterprise licentie (Alpha)',
+  ]);
+});
 test('scheduled module dates use real module assets of the selected administration and exclude active modules', () => {
   const modules = [{ key: 'ticketing', name: 'Ticketing' }, { key: 'hoveniersapp', name: 'Planningsapp' }];
   const scheduled = (name, futureStartDate) => asset(name, 1, { futureStartDate });

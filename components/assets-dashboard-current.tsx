@@ -196,6 +196,12 @@ function getVisibleAssets(allAssets: AssetRecord[]) {
   );
 }
 
+function getVisibleFutureAssets(assets: AssetRecord[]) {
+  return assets
+    .filter((asset) => asset.futureStartDate && (isSmartTradeAsset(asset) || isServiceCostAsset(asset)))
+    .sort((left, right) => left.futureStartDate!.localeCompare(right.futureStartDate!) || left.name.localeCompare(right.name));
+}
+
 function getAssetQuantity(asset: AssetRecord) {
   const quantity = Number(asset.quantity ?? 1);
   return Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
@@ -700,12 +706,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const needsAdministration = !pinQuote && administrationNames.length > 1 && !administrationNames.includes(selectedAdministration);
   const administrationAssets = useMemo(() => pinQuote ? assets : getAdministrationAssets(assets, selectedAdministration), [assets, selectedAdministration, pinQuote]);
   const currentAdministrationAssets = useMemo(() => administrationAssets.filter((asset) => !asset.futureStartDate), [administrationAssets]);
-  const futureAdministrationAssets = useMemo(() => administrationAssets
-    .filter((asset) => asset.futureStartDate)
-    .sort((left, right) => left.futureStartDate!.localeCompare(right.futureStartDate!) || left.name.localeCompare(right.name)),
-    [administrationAssets]);
+  const futureAdministrationAssets = useMemo(() => getVisibleFutureAssets(administrationAssets), [administrationAssets]);
   const visibleAssets = useMemo(() => getVisibleAssets(currentAdministrationAssets), [currentAdministrationAssets]);
-  const assetClassTotals = useMemo(() => getAssetClassTotals(currentAdministrationAssets), [currentAdministrationAssets]);
+  const assetClassTotals = useMemo(() => getAssetClassTotals(visibleAssets), [visibleAssets]);
   const existingServiceCostCounts = useMemo(() => getServiceCostCounts(currentAdministrationAssets), [currentAdministrationAssets]);
   const existingSmartConnectRows = useMemo(() => getSmartConnectRows(currentAdministrationAssets), [currentAdministrationAssets]);
   const currentCustomerPortalKeys = useMemo(
@@ -1615,7 +1618,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
           </div>
           <div className="brand-actions">
             {!pinQuote ? <StatusPill tone="success">{assetClassTotals.length} assetclass totalen</StatusPill> : null}
-            {!pinQuote ? <StatusPill tone="warning">{assets.length} ontvangen assets</StatusPill> : null}
+            {!pinQuote ? <StatusPill tone="warning">{visibleAssets.length + futureAdministrationAssets.length} getoonde assets</StatusPill> : null}
           </div>
         </header>
 
@@ -1769,8 +1772,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div className="empty-state">Kies eerst een relatie om assets te bekijken.</div>
           ) : assetStatus ? (
             <div className="empty-state">{assetStatus}</div>
-          ) : administrationAssets.length === 0 ? (
-            <div className="empty-state">Geen assets gevonden voor {selectedRelation.name}.</div>
+          ) : visibleAssets.length === 0 && futureAdministrationAssets.length === 0 ? (
+            <div className="empty-state">Geen relevante assets gevonden voor {selectedRelation.name}.</div>
           ) : (
             <div className={styles.quoteRows}>
               {assetClassTotals.map((assetTotal) => (

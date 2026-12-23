@@ -58,16 +58,19 @@ export function quoteStatus(deal, now = new Date()) {
     : deal.approval_expires_at && new Date(deal.approval_expires_at) <= now ? 'Akkoordtermijn verlopen' : 'Wacht op klantakkoord';
   return status + (deal.archived_at ? ' (gearchiveerd)' : '');
 }
+function isNewAndApproved(deal) {
+  return deal.is_new && (deal.is_approved || deal.is_manual);
+}
 export function buildQuoteReport(deals, now = new Date()) {
   const end = reportWeek(now);
   const start = new Date(`${end}T12:00:00Z`); start.setUTCDate(start.getUTCDate()-7);
   const last = new Date(`${end}T12:00:00Z`); last.setUTCDate(last.getUTCDate()-1);
   const period = `${date(start)} t/m ${date(last)}`;
-  const fresh = deals.filter(d=>d.is_new);
+  const fresh = deals.filter(d=>d.is_new && !isNewAndApproved(d));
   const approved = deals.filter(d=>d.is_approved);
   const manual = deals.filter(d=>d.is_manual);
   const forwarded = deals.filter(d=>d.is_forwarded);
-  const open = deals.filter(d=>!d.archived_at);
+  const open = deals.filter(d=>!d.archived_at && !isNewAndApproved(d));
   const intro = `Nieuwe offertes en offertes die afgelopen week goedgekeurd zijn (${period}): ${fresh.length} nieuwe offertes en ${approved.length} goedgekeurde offertes; daarnaast ${forwarded.length} offertes die zonder klantakkoord zijn doorgezet. Hieronder staan per offerte de klant, offertetitel en alle offerteregels, consultant, bedrag, datum en huidige status.`;
   const columns = ['Klant','Module / titel offerte','Consultant','Bedrag','Datum','Huidige status'];
   const section = (title, items, dateField) => {
@@ -88,7 +91,7 @@ export function buildQuoteReport(deals, now = new Date()) {
     section('Afgelopen week zonder klantakkoord doorgezette offertes (doorzetdatum)',forwarded,'accepted_at'),
     section('Alle openstaande deals (aanmaakdatum)',open,'created_at'),
   ];
-  const note = 'Nieuwe offertes zijn gebaseerd op de aanmaakdatum in Sales; dit bevestigt niet dat de offerte is verzonden. Openstaande deals zijn alle niet-gearchiveerde deals. Offertes die zonder klantakkoord zijn doorgezet staan apart in het weekoverzicht, op basis van de doorzetdatum.';
+  const note = 'Nieuwe offertes zijn gebaseerd op de aanmaakdatum in Sales; dit bevestigt niet dat de offerte is verzonden. Offertes die in dezelfde rapportageweek zijn aangemaakt en goedgekeurd, staan alleen bij de akkoorden. Het overzicht van openstaande deals bevat de overige niet-gearchiveerde deals. Offertes die zonder klantakkoord zijn doorgezet staan apart in het weekoverzicht, op basis van de doorzetdatum.';
   return {subject:`Weekrapportage offertes - ${period}`, text:[intro,...sections.map(s=>s.text),note,'Smart Trade Sales'].join('\n\n'),html:`<div style="font-family:Calibri,Arial,sans-serif;color:#172033"><p>${html(intro)}</p>${sections.map(s=>s.html).join('')}<p>${html(note)}</p><p>Smart Trade Sales</p></div>`};
 }
 
@@ -99,7 +102,7 @@ export async function sendWeeklyQuoteReport({pool, dryRun, force, send, now = ne
   const report = buildQuoteReport(deals,now);
   const {rows} = await pool.query('select payload from public.app_settings where key = $1',[key]);
   const sent = force ? [] : [...(rows[0]?.payload?.sentRecipients || [])];
-  console.log(`${report.subject}; ontvangers: ${REPORT_RECIPIENTS.join(', ')}; nieuw: ${deals.filter(d=>d.is_new).length}; akkoord: ${deals.filter(d=>d.is_approved).length}; zonder klantakkoord doorgezet: ${deals.filter(d=>d.is_forwarded).length}; open: ${deals.filter(d=>!d.archived_at).length}`);
+  console.log(`${report.subject}; ontvangers: ${REPORT_RECIPIENTS.join(', ')}; nieuw: ${deals.filter(d=>d.is_new && !isNewAndApproved(d)).length}; akkoord: ${deals.filter(d=>d.is_approved).length}; zonder klantakkoord doorgezet: ${deals.filter(d=>d.is_forwarded).length}; open: ${deals.filter(d=>!d.archived_at && !isNewAndApproved(d)).length}`);
   if (dryRun) return;
   for (const email of REPORT_RECIPIENTS) {
     if (sent.includes(email)) continue;

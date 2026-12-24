@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Boxes, Building2, ChevronRight, FileText, Hash, Mail, MapPin, Search, Sparkles, UserRound } from "lucide-react";
+import { Boxes, Building2, ChevronRight, FileText, Hash, Mail, MapPin, Search, Sparkles, Trash2, UserRound } from "lucide-react";
 import { getPackageAdministrationNames, getAdministrationAssets } from "@/lib/asset-administrations";
 import { PendingAttachmentPicker } from "@/components/deal-attachments";
 import { uploadDealAttachments, type PendingDealAttachment } from "@/lib/deal-attachments";
@@ -655,7 +655,8 @@ function getRelationCurrentPrices(assets: AssetRecord[], config: EditablePricing
 
 export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?: boolean }) {
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user, profile, role } = useAuth();
+  const canRemoveModuleSetup = role === "admin";
   const { pricingConfig } = usePricingConfig();
   const packages = pricingConfig.packages;
   const modules = pricingConfig.modules;
@@ -677,6 +678,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const [chauffeurExtraUsersToOffer, setChauffeurExtraUsersToOffer] = useState(0);
   const [includeMissingSupportOffer, setIncludeMissingSupportOffer] = useState(false);
   const [selectedModuleKeys, setSelectedModuleKeys] = useState<string[]>([]);
+  const [removedModuleSetupKeys, setRemovedModuleSetupKeys] = useState<string[]>([]);
   const [allowPackageDowngrade, setAllowPackageDowngrade] = useState(false);
   const [selectedCustomerPortalOptionKeys, setSelectedCustomerPortalOptionKeys] = useState<string[]>([]);
   const [smartConnectConnections, setSmartConnectConnections] = useState(0);
@@ -748,6 +750,12 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const addedModules = useMemo(
     () => selectedModules.filter((moduleConfig) => !currentModuleKeys.includes(moduleConfig.key)),
     [currentModuleKeys, selectedModules],
+  );
+  const modulesWithSetup = useMemo(
+    () => canRemoveModuleSetup
+      ? addedModules.filter((moduleConfig) => !removedModuleSetupKeys.includes(moduleConfig.key))
+      : addedModules,
+    [addedModules, canRemoveModuleSetup, removedModuleSetupKeys],
   );
   const removedModules = useMemo(
     () => getModulesByKeys(currentModuleKeys, modules).filter((moduleConfig) => !selectedModuleKeys.includes(moduleConfig.key)),
@@ -854,7 +862,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const currentModuleMonthly = selectedPackage ? getModuleMonthlyForPackage(currentModuleKeys, selectedPackage, modules) : 0;
   const targetModuleMonthly = targetPackage ? getModuleMonthlyForPackage(selectedModuleKeys, targetPackage, modules) : 0;
   const moduleMonthlyDelta = targetModuleMonthly - currentModuleMonthly;
-  const moduleImplementationTotal = addedModules.reduce((sum, moduleConfig) => sum + (moduleConfig.setupCost ?? 0), 0);
+  const moduleImplementationTotal = modulesWithSetup.reduce((sum, moduleConfig) => sum + (moduleConfig.setupCost ?? 0), 0);
   const currentLicenseMonthly = selectedPackage ? selectedPackage.licenseFirst + existingExtraUserCount * selectedPackage.licenseExtra : 0;
   const currentSupportMonthly = selectedPackage && shouldIncludeSupport
     ? selectedPackage.supportFirst + existingExtraUserCount * selectedPackage.supportExtra
@@ -969,7 +977,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       });
     }
 
-    for (const moduleConfig of addedModules) {
+    for (const moduleConfig of modulesWithSetup) {
       const implementationCost = moduleConfig.setupCost ?? 0;
       if (implementationCost > 0) {
         lines.push({
@@ -1069,6 +1077,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     miscellaneousOfferText,
     miscellaneousKind,
     moduleMonthlyDelta,
+    modulesWithSetup,
     offerPackage,
     packageChangeDirection,
     recurringMonthlyDelta,
@@ -1083,7 +1092,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     targetIncludedModuleKeys,
   ]);
   const assetExpansionTotals = useMemo(() => getAssetExpansionTotals(assetDealLines), [assetDealLines]);
-  const travelImplementationTotal = addedModules
+  const travelImplementationTotal = modulesWithSetup
     .filter((moduleConfig) => moduleConfig.requiresTravel !== false)
     .reduce((sum, moduleConfig) => sum + (moduleConfig.setupCost ?? 0), 0);
   const travelImplementationDays = pricingConfig.implementationDayRate > 0
@@ -1133,7 +1142,13 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
 
   function handleResetModules() {
     setSelectedModuleKeys(currentModuleKeys);
+    setRemovedModuleSetupKeys([]);
     setAllowPackageDowngrade(false);
+  }
+
+  function handleRemoveModuleSetup(moduleKey: string) {
+    if (!canRemoveModuleSetup) return;
+    setRemovedModuleSetupKeys((keys) => keys.includes(moduleKey) ? keys : [...keys, moduleKey]);
   }
 
   async function handleSendExpansionsToDeals() {
@@ -1341,14 +1356,27 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       );
     }
 
-    return addedModules.map((moduleConfig) => {
+    return modulesWithSetup.map((moduleConfig) => {
       const implementationCost = moduleConfig.setupCost ?? 0;
       return (
         <div key={`implementation-${moduleConfig.key}`} className={styles.quoteRow}>
           <span>1x</span>
           <strong>Implementatie {moduleConfig.name}</strong>
           <span>{formatImplementationBasis(implementationCost)}</span>
-          <strong>{euro.format(implementationCost)}</strong>
+          <div className={styles.quoteSetupAmount}>
+            <strong>{euro.format(implementationCost)}</strong>
+            {canRemoveModuleSetup && implementationCost > 0 ? (
+              <button
+                type="button"
+                className={styles.removeModuleSetupButton}
+                aria-label={`Implementatie ${moduleConfig.name} verwijderen`}
+                title={`Implementatie ${moduleConfig.name} verwijderen`}
+                onClick={() => handleRemoveModuleSetup(moduleConfig.key)}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </div>
       );
     });
@@ -1374,6 +1402,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setExtraUsersToOffer(0);
     setChauffeurExtraUsersToOffer(0);
     setSelectedModuleKeys([]);
+    setRemovedModuleSetupKeys([]);
     setAllowPackageDowngrade(false);
     setIncludeMissingSupportOffer(false);
     setSelectedCustomerPortalOptionKeys([]);
@@ -1423,6 +1452,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setExtraUsersToOffer(0);
     setChauffeurExtraUsersToOffer(0);
     setSelectedModuleKeys([]);
+    setRemovedModuleSetupKeys([]);
     setAllowPackageDowngrade(false);
     setIncludeMissingSupportOffer(false);
     setSelectedCustomerPortalOptionKeys([]);
@@ -1519,6 +1549,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setChauffeurExtraUsersToOffer(0);
     setSelectedModuleKeys(applyModuleDependencies(getModuleKeysFromAssets(nextVisibleAssets, modules)));
     setSelectedCustomerPortalOptionKeys(getCustomerPortalKeysFromAssets(nextVisibleAssets, pricingConfig.customerPortalOptions));
+    setRemovedModuleSetupKeys([]);
     setAllowPackageDowngrade(false);
     setIncludeMissingSupportOffer(false);
     setSmartConnectConnections(0);

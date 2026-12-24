@@ -385,6 +385,29 @@
   overflow-wrap: anywhere;
 }
 
+.quoteSetupAmount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.removeModuleSetupButton {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-control);
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.removeModuleSetupButton:hover,
+.removeModuleSetupButton:focus-visible {
+  border-color: var(--danger);
+}
+
 .quoteRow.futureAssetRow {
   border-color: color-mix(in srgb, var(--warning) 45%, transparent);
   background: color-mix(in srgb, var(--warning) 9%, transparent);
@@ -899,6 +922,7 @@
 
   .quoteRow span:not(:first-child),
   .quoteRow strong:last-child,
+  .quoteSetupAmount,
   .futureAssetRow time {
     grid-column: 2;
   }

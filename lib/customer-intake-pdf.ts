@@ -3,7 +3,7 @@ import {
   normalizeCustomerIntakeData,
   type CustomerIntakeData,
 } from "@/lib/customer-intake";
-import { loadPdfImage } from "@/lib/pdf-image";
+import { loadPdfImage, type PdfImageAsset } from "@/lib/pdf-image";
 
 type CustomerIntakePdfInput = {
   customerName?: string;
@@ -49,14 +49,13 @@ function directDebitLabel(value: CustomerIntakeData["directDebit"]) {
   return "";
 }
 
-export async function exportCustomerIntakePdf(input: CustomerIntakePdfInput) {
+export function buildCustomerIntakePdf(input: CustomerIntakePdfInput, logo: PdfImageAsset | null) {
   const doc = new jsPDF({
     unit: "mm",
     format: "a4",
     orientation: "portrait",
     compress: true,
   });
-  const logo = await loadLogo();
   const data = normalizeCustomerIntakeData(input.formData);
   const left = 16;
   const right = 194;
@@ -111,8 +110,17 @@ export async function exportCustomerIntakePdf(input: CustomerIntakePdfInput) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(102, 117, 137);
-  doc.text(input.customerName?.trim() || data.deliveryName || "Smart Trade", left, y + 6);
-  y += 17;
+  const customerName = input.customerName?.trim() || data.deliveryName || "Smart Trade";
+  const nameLines: string[] = doc.splitTextToSize(customerName, contentWidth);
+  doc.text(nameLines, left, y + 6);
+  y += 17 + (nameLines.length - 1) * 4;
+
+  function ensureSpace(height: number) {
+    if (y + height > 272) {
+      doc.addPage();
+      y = 16;
+    }
+  }
 
   function addSection(title: string) {
     doc.setFillColor(235, 243, 252);
@@ -125,40 +133,55 @@ export async function exportCustomerIntakePdf(input: CustomerIntakePdfInput) {
     y += 12;
   }
 
-  function addCell(cell: FieldCell, x: number, width = cellWidth) {
+  function measureCell(cell: FieldCell, width: number) {
     const labelWidth = cell.labelWidth ?? 36;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.8);
+    const lines: string[] = doc.splitTextToSize(cell.value, width - labelWidth - 3);
+    return { labelWidth, lines, height: 9 + Math.max(0, lines.length - 1) * 4 };
+  }
+
+  function addCell(cell: FieldCell, x: number, width: number, layout: ReturnType<typeof measureCell>) {
     const lineY = y + 5;
+    const { labelWidth, lines, height } = layout;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.2);
     doc.setTextColor(58, 75, 96);
     doc.text(cell.label, x, lineY);
     doc.setDrawColor(163, 177, 193);
-    doc.line(x + labelWidth, lineY + 0.8, x + width, lineY + 0.8);
+    doc.line(x + labelWidth, y + height - 3.2, x + width, y + height - 3.2);
 
     if (cell.value) {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.8);
       doc.setTextColor(20, 34, 51);
-      const fitted = doc.splitTextToSize(cell.value, width - labelWidth - 3)[0] ?? "";
-      doc.text(fitted, x + labelWidth + 2, lineY - 0.7);
+      doc.text(lines, x + labelWidth + 2, lineY - 0.7, { lineHeightFactor: 4 / (8.8 * 25.4 / 72) });
     }
   }
 
-  function addRow(leftCell: FieldCell, rightCell?: FieldCell) {
-    addCell(leftCell, left);
-    if (rightCell) addCell(rightCell, left + cellWidth + cellGap);
-    y += 9;
+  function addRow(leftCell: FieldCell, rightCell: FieldCell, section?: string) {
+    const leftLayout = measureCell(leftCell, cellWidth);
+    const rightLayout = measureCell(rightCell, cellWidth);
+    const height = Math.max(leftLayout.height, rightLayout.height);
+    ensureSpace(height + (section ? 12 : 0));
+    if (section) addSection(section);
+    addCell(leftCell, left, cellWidth, leftLayout);
+    addCell(rightCell, left + cellWidth + cellGap, cellWidth, rightLayout);
+    y += height;
   }
 
-  function addFullRow(cell: FieldCell) {
-    addCell(cell, left, contentWidth);
-    y += 9;
+  function addFullRow(cell: FieldCell, section?: string) {
+    const layout = measureCell(cell, contentWidth);
+    ensureSpace(layout.height + (section ? 12 : 0));
+    if (section) addSection(section);
+    addCell(cell, left, contentWidth, layout);
+    y += layout.height;
   }
 
-  addSection("Aflever adres");
   addRow(
     { label: "Naam", value: data.deliveryName },
     { label: "Straat", value: data.deliveryStreet },
+    "Aflever adres",
   );
   addRow(
     { label: "Nummer", value: data.deliveryNumber },
@@ -183,10 +206,10 @@ export async function exportCustomerIntakePdf(input: CustomerIntakePdfInput) {
   );
 
   y += 2;
-  addSection("Post adres *");
   addRow(
     { label: "Straat", value: data.postalStreet },
     { label: "Nummer", value: data.postalNumber },
+    "Post adres *",
   );
   addRow(
     { label: "Postcode", value: data.postalPostcode },
@@ -194,10 +217,10 @@ export async function exportCustomerIntakePdf(input: CustomerIntakePdfInput) {
   );
 
   y += 2;
-  addSection("Contactpersoon");
   addRow(
     { label: "Voornaam", value: data.contactFirstName },
     { label: "Achternaam", value: data.contactLastName },
+    "Contactpersoon",
   );
   addRow(
     { label: "Telefoonnummer", value: data.contactPhone },
@@ -205,12 +228,11 @@ export async function exportCustomerIntakePdf(input: CustomerIntakePdfInput) {
   );
 
   y += 2;
-  addSection("Administratie");
   addFullRow({
     label: "Factuur per mail / post",
     value: invoiceDeliveryLabel(data.invoiceDelivery),
     labelWidth: 49,
-  });
+  }, "Administratie");
   addRow(
     { label: "E-mail", value: data.administrationEmail },
     { label: "Telefoon", value: data.administrationPhone },
@@ -244,18 +266,22 @@ export async function exportCustomerIntakePdf(input: CustomerIntakePdfInput) {
     labelWidth: 55,
   });
 
-  y += 7;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.setTextColor(105, 120, 138);
-  doc.text("* Indien van toepassing", left, y);
+  for (let page = 1; page <= doc.getNumberOfPages(); page += 1) {
+    doc.setPage(page);
+    doc.setFont("helvetica", "normal");
+    doc.setDrawColor(213, 224, 236);
+    doc.line(left, 277, right, 277);
+    doc.setFontSize(7.8);
+    doc.setTextColor(98, 114, 133);
+    if (page === 1) doc.text("* Indien van toepassing", left, 275);
+    doc.text("Smart Trade - branchegerichte software", left, 283);
+    doc.text("Pletterij 1A, 2211 JT Noordwijkerhout", right, 283, { align: "right" });
+  }
 
-  doc.setDrawColor(213, 224, 236);
-  doc.line(left, 277, right, 277);
-  doc.setFontSize(7.8);
-  doc.setTextColor(98, 114, 133);
-  doc.text("Smart Trade - branchegerichte software", left, 283);
-  doc.text("Pletterij 1A, 2211 JT Noordwijkerhout", right, 283, { align: "right" });
+  return { doc, fileName: `Smart-Trade-klantgegevens-${cleanFileName(customerName)}.pdf` };
+}
 
-  doc.save(`Smart-Trade-klantgegevens-${cleanFileName(input.customerName || data.deliveryName)}.pdf`);
+export async function exportCustomerIntakePdf(input: CustomerIntakePdfInput) {
+  const { doc, fileName } = buildCustomerIntakePdf(input, await loadLogo());
+  doc.save(fileName);
 }

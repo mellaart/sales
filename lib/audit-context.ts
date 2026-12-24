@@ -21,7 +21,7 @@ async function requestHeaders() {
     return await headers();
   } catch { return null; } // Background jobs and schema setup have no request.
 }
-export async function setAuditActor(client: Pick<PoolClient, "query">) {
+export async function setAuditActor(client: Pick<PoolClient, "query">, transactionLocal = true) {
   const headers = await requestHeaders();
   const token = headers ? auditSessionToken(headers) : null;
   let actor: { id?: string; name: string; email?: string } = { name: headers ? "Klant / niet ingelogd" : "Systeem" };
@@ -34,5 +34,5 @@ export async function setAuditActor(client: Pick<PoolClient, "query">) {
     );
     actor = result.rows[0] ?? { name: "Onbekende sessie" };
   }
-  await client.query("select set_config('sales.audit_actor',$1,true)", [JSON.stringify(actor)]);
+  await client.query("select set_config('sales.audit_actor',$1,$2)", [JSON.stringify(actor), transactionLocal]);
 }

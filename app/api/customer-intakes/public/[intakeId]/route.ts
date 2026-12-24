@@ -69,6 +69,7 @@ export async function POST(
     const updated = await submitPublicCustomerIntake(
       request,
       intakeId,
+      tokenVersion,
       formData,
       access.intake.directDebitMandateDetails,
     );

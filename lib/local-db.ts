@@ -53,6 +53,27 @@ export async function withTransaction<T>(callback: (client: PoolClient) => Promi
   return runTransaction(callback);
 }
 
+export async function withAdvisoryLock<T>(key: string, callback: (client: PoolClient) => Promise<T>) {
+  await ensureLocalSchema();
+  const client = await getPool().connect();
+  let lockReleased = false;
+  try {
+    await client.query("select pg_advisory_lock(hashtextextended($1, 0))", [key]);
+    try {
+      await setAuditActor(client, false);
+      return await callback(client);
+    } finally {
+      await client.query("reset sales.audit_actor");
+      const { rows } = await client.query<{ unlocked: boolean }>(
+        "select pg_advisory_unlock(hashtextextended($1, 0)) as unlocked", [key],
+      );
+      lockReleased = rows[0]?.unlocked === true;
+    }
+  } finally {
+    client.release(!lockReleased);
+  }
+}
+
 async function runTransaction<T>(callback: (client: PoolClient) => Promise<T>) {
   const client = await getPool().connect();
 
@@ -657,6 +678,7 @@ export async function ensureLocalSchema() {
         alter table public.customer_intakes add column if not exists smart_trade_synced_at timestamptz;
         alter table public.customer_intakes add column if not exists smart_trade_sync_attempted_at timestamptz;
         alter table public.customer_intakes add column if not exists smart_trade_sync_error text;
+        alter table public.customer_intakes add column if not exists smart_trade_attachment jsonb;
 
         create index if not exists customer_intakes_created_by_idx
           on public.customer_intakes(created_by, updated_at desc);

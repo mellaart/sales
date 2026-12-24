@@ -102,8 +102,9 @@ test('sync locks before reading evidence and persists mandate errors as a failed
     const api=load('lib/customer-intake-server.ts',{
       'node:crypto':require('node:crypto'),
       '@/lib/local-auth':{},
-      '@/lib/local-db':{withTransaction:async(fn)=>fn(client)},
+      '@/lib/local-db':{withAdvisoryLock:async(key,fn)=>{events.push({key});return fn(client);}},
       '@/lib/customer-intake':{normalizeCustomerIntakeData:x=>x},
+      '@/lib/customer-intake-attachment':{},
       '@/lib/smart-trade-relations':{syncCustomerIntakeToSmartTrade:async(id,data,stored)=>{
         assert.equal(id,2531); assert.equal(stored.mandateReference,evidence.mandateReference);
         assert.equal(stored.iban,evidence.iban);
@@ -113,7 +114,7 @@ test('sync locks before reading evidence and persists mandate errors as a failed
     });
     const result=await api.syncSubmittedCustomerIntake('intake');
     assert.equal(result.ok,!failure);
-    assert.match(events[0].sql,/pg_advisory_xact_lock/);
+    assert.equal(events[0].key,'customer-intake-sync:intake');
     assert.match(events[1].sql,/select ci/);
     assert.deepEqual(events.at(-1).params,['intake',failure?'Mandate rejected':null]);
   }

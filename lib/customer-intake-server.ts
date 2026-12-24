@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { PoolClient } from "pg";
 import { canReadAllDeals, isLocalAdmin, type LocalUser } from "@/lib/local-auth";
-import { createId, query, withTransaction } from "@/lib/local-db";
+import { createId, query, withAdvisoryLock, withTransaction } from "@/lib/local-db";
+import { syncCustomerIntakeAttachment, type CustomerIntakeAttachment } from "@/lib/customer-intake-attachment";
 import {
   DEFAULT_DIRECT_DEBIT_CREDITOR_NAME,
   DIRECT_DEBIT_CONSENT_VERSION,
@@ -59,9 +60,14 @@ type CustomerIntakeRow = {
   smart_trade_synced_at: string | null;
   smart_trade_sync_attempted_at: string | null;
   smart_trade_sync_error: string | null;
+  smart_trade_attachment: CustomerIntakeAttachment | null;
   created_at: string;
   updated_at: string;
 };
+
+function customerIntakeSyncLock(id: string) {
+  return `customer-intake-sync:${id}`;
+}
 
 function directDebitCreditorName() {
   return (
@@ -340,14 +346,17 @@ export async function createOrRefreshCustomerIntake(
       throw new Error("Je hebt geen toegang tot deze deal.");
     }
 
-    const existingIntakeResult = await client.query(
-      `select 1
+    const existingIntakeResult = await client.query<Pick<CustomerIntakeRow, "id">>(
+      `select id
        from public.customer_intakes
        where deal_id = $1
        limit 1`,
       [dealId],
     );
-    const isNewIntake = existingIntakeResult.rowCount === 0;
+    const existingId = existingIntakeResult.rows[0]?.id;
+    if (existingId) {
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [customerIntakeSyncLock(existingId)]);
+    }
 
     const intakeResult = await client.query<CustomerIntakeRow>(
       `insert into public.customer_intakes
@@ -409,7 +418,7 @@ export async function createOrRefreshCustomerIntake(
     );
 
     let relationId = input.smartTradeRelationId ?? lockedDeal.smart_trade_relation_id;
-    if (!relationId && isNewIntake) {
+    if (!relationId && !existingId) {
       const createdRelation = await createLiveSmartTradeRelation(lockedDeal.customer_name ?? "");
       relationId = createdRelation.relationId;
     }
@@ -495,6 +504,7 @@ export async function getPublicCustomerIntake(
 export async function submitPublicCustomerIntake(
   request: Request,
   id: string,
+  tokenVersion: number,
   formData: CustomerIntakeData,
   mandateDetails: CustomerDirectDebitMandateDetails,
 ) {
@@ -503,10 +513,12 @@ export async function submitPublicCustomerIntake(
     formData,
     mandateDetails,
   );
-  const { rows } = await query<CustomerIntakeRow>(
-    `update public.customer_intakes
+  return withTransaction(async (client) => {
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [customerIntakeSyncLock(id)]);
+    const { rows } = await client.query<CustomerIntakeRow>(
+      `update public.customer_intakes ci
      set form_data = $2::jsonb,
-         recipient_email = coalesce(nullif($3, ''), recipient_email),
+         recipient_email = coalesce(nullif($3, ''), ci.recipient_email),
          direct_debit_mandate = $4::jsonb,
          status = 'submitted',
          submitted_at = now(),
@@ -517,20 +529,26 @@ export async function submitPublicCustomerIntake(
          smart_trade_synced_at = null,
          smart_trade_sync_attempted_at = null,
          smart_trade_sync_error = null,
+         smart_trade_attachment = jsonb_strip_nulls(jsonb_build_object('relationId', d.smart_trade_relation_id)),
          updated_at = now()
-     where id = $1
-       and status <> 'revoked'
-       and expires_at > now()
-     returning *`,
-    [
-      id,
-      JSON.stringify(formData),
-      formData.contactEmail || formData.generalEmail,
-      directDebitMandate ? JSON.stringify(directDebitMandate) : null,
-    ],
-  );
+     from public.deals d
+     where ci.id = $1
+       and ci.deal_id = d.id
+       and ci.token_version = $5
+       and ci.status <> 'revoked'
+       and ci.expires_at > now()
+     returning ci.*`,
+      [
+        id,
+        JSON.stringify(formData),
+        formData.contactEmail || formData.generalEmail,
+        directDebitMandate ? JSON.stringify(directDebitMandate) : null,
+        tokenVersion,
+      ],
+    );
 
-  return rows[0] ?? null;
+    return rows[0] ?? null;
+  });
 }
 
 export async function recordCustomerIntakeNotification(
@@ -552,11 +570,8 @@ type CustomerIntakeSyncRow = CustomerIntakeRow & {
 };
 
 export async function syncSubmittedCustomerIntake(id: string) {
-  // Serialize manual and cron retries so they cannot create the same mandate twice.
-  return withTransaction(async (client) => {
-    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`customer-intake-sync:${id}`]);
-    return syncSubmittedCustomerIntakeLocked(id, client);
-  });
+  // Keep the lock across commits so attachment checkpoints survive a failed sync.
+  return withAdvisoryLock(customerIntakeSyncLock(id), (client) => syncSubmittedCustomerIntakeLocked(id, client));
 }
 
 async function syncSubmittedCustomerIntakeLocked(id: string, client: PoolClient) {
@@ -571,20 +586,38 @@ async function syncSubmittedCustomerIntakeLocked(id: string, client: PoolClient)
     );
     const row = rows[0];
     if (!row) return { ok: false, error: "Klantformulier niet gevonden." } as const;
+    if (!row.submitted_at || row.status === "revoked") {
+      return { ok: false, error: "Het klantformulier is nog niet door de klant verzonden." } as const;
+    }
     if (!row.smart_trade_relation_id) {
       const error = "Het Smart Trade-relatienummer ontbreekt.";
       await recordCustomerIntakeSmartTradeSync(row.id, error, client);
       return { ok: false, error } as const;
     }
-    if (!row.submitted_at) {
-      return { ok: false, error: "Het klantformulier is nog niet door de klant verzonden." } as const;
+    const attachmentRelationId = row.smart_trade_attachment?.relationId;
+    if (attachmentRelationId && attachmentRelationId !== row.smart_trade_relation_id) {
+      throw new Error("Het Smart Trade-relatienummer is sinds het inzenden gewijzigd. Controleer de relatiekaart.");
+    }
+
+    const formData = normalizeCustomerIntakeData(row.form_data);
+    let attachmentError: Error | undefined;
+    if (row.smart_trade_attachment) {
+      await syncCustomerIntakeAttachment(row.smart_trade_relation_id, formData, row.smart_trade_attachment, async (attachment) => {
+        await client.query(
+          "update public.customer_intakes set smart_trade_attachment = $2::jsonb where id = $1",
+          [row.id, JSON.stringify(attachment)],
+        );
+      }).catch((error: unknown) => {
+        attachmentError = error instanceof Error ? error : new Error("Klantformulier als PDF opslaan in Smart Trade mislukt.");
+      });
     }
 
     const result = await syncCustomerIntakeToSmartTrade(
       row.smart_trade_relation_id,
-      normalizeCustomerIntakeData(row.form_data),
+      formData,
       normalizeDirectDebitMandateEvidence(row.direct_debit_mandate),
     );
+    if (attachmentError) throw attachmentError;
     await recordCustomerIntakeSmartTradeSync(row.id, null, client);
     return { ok: true, result } as const;
   } catch (error) {

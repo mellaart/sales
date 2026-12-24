@@ -103,7 +103,7 @@ export async function fetchWithSmartTradeTimeout(
   url: string,
   headers: Record<string, string>,
   environment: SmartTradePullEnvironment = "live",
-  requestInit: Pick<RequestInit, "method" | "body"> = {},
+  requestInit: Pick<RequestInit, "method" | "body" | "redirect"> = {},
 ) {
   const config = getSmartTradePullConfig(environment);
   const controller = new AbortController();
@@ -115,7 +115,7 @@ export async function fetchWithSmartTradeTimeout(
       body: requestInit.body,
       headers,
       cache: "no-store",
-      redirect: "follow",
+      redirect: requestInit.redirect ?? "follow",
       signal: controller.signal,
     });
   } catch (error) {

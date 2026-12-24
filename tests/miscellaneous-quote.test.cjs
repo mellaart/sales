@@ -3,7 +3,27 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
-const parsePdf = require('pdf-parse/lib/pdf-parse');
+const pdfJsRoot = path.dirname(require.resolve('pdfjs-dist/package.json'));
+const standardFontDataUrl = path.join(pdfJsRoot, 'standard_fonts') + path.sep;
+
+async function parsePdf(bytes) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const loadingTask = getDocument({ data: new Uint8Array(bytes), standardFontDataUrl, stopAtErrors: true });
+  try {
+    const pdf = await loadingTask.promise;
+    const pages = [];
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber);
+      const { items } = await page.getTextContent();
+      const text = items.filter(item => 'str' in item).map(item => item.str).join(' ');
+      pages.push(text.replace(/\s+/g, ' ').trim());
+    }
+    return { text: pages.join('\n'), numpages: pdf.numPages };
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
 const cache = new Map();
 function load(file) {
   const absolute = path.resolve(file);
@@ -31,8 +51,8 @@ test('automatic miscellaneous layout omits comparisons while explicit expansions
   };
   const { getInitialQuoteLayout } = load('lib/quote-layouts.ts');
   const file = await createQuotePdfFile({ ...input, quoteLayout: getInitialQuoteLayout(input.quoteLayout, input.assetsExpansion.lines) });
-  const bytes = Buffer.from(await file.arrayBuffer());
-  if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, bytes);
+  const bytes = await file.arrayBuffer();
+  if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, new Uint8Array(bytes));
   const { text, numpages } = await parsePdf(bytes);
   assert.equal(numpages, 1, 'short miscellaneous quotes should not create a signature page');
   assert.match(text, /Met vriendelijke groet/);
@@ -42,7 +62,7 @@ test('automatic miscellaneous layout omits comparisons while explicit expansions
   for (const value of ['Diversen', 'Zee van Hout en meer BV', 'Aanpassen orderformulier', '125,00', 'Aanpassing volgens']) assert.ok(text.includes(value), value);
   for (const value of ['Uitbreidingen', 'Huidige prijsopbouw', 'Prijsvergelijking', '605,45', 'Functionaliteiten / pakketkeuze']) assert.ok(!text.includes(value), value);
   const mixed = await createQuotePdfFile({ ...input, assetsExpansion: { ...input.assetsExpansion, lines: [miscellaneous, { group: 'Modules', label: 'Extra module', cadence: 'monthly', quantity: 1, amount: 20 }] } });
-  const mixedText = (await parsePdf(Buffer.from(await mixed.arrayBuffer()))).text;
+  const mixedText = (await parsePdf(await mixed.arrayBuffer())).text;
   assert.match(mixedText, /Huidige prijsopbouw/); assert.match(mixedText, /Prijsvergelijking/);
   assert.match(mixedText, /De inhoud van dit bericht/);
 });
@@ -72,8 +92,8 @@ test('explicit miscellaneous layout retains all quoted costs and omits subscript
     result: { name: 'Basic', key: 'basic', implementationAfterAdjustment: 125 },
     assetsExpansion: { lines: [miscellaneous], priceComparison: { currentMonthly: 605.45, newMonthly: 605.45 } },
   });
-  const bytes = Buffer.from(await file.arrayBuffer());
-  if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, bytes);
+  const bytes = await file.arrayBuffer();
+  if (process.env.QUOTE_PREVIEW_PATH) fs.writeFileSync(process.env.QUOTE_PREVIEW_PATH, new Uint8Array(bytes));
   const { text, numpages } = await parsePdf(bytes);
   assert.equal(numpages, 1, 'short miscellaneous quotes should not create a signature page');
   assert.match(text, /Met vriendelijke groet/);
@@ -95,7 +115,7 @@ test('choosing Uitbreidingen keeps the full quote even when all lines are miscel
     result: { name: 'Basic', key: 'basic', implementationAfterAdjustment: 125 },
     assetsExpansion: { lines: [miscellaneous], guidanceText: 'Aanpassing volgens de besproken wensen.', priceComparison: { currentMonthly: 605.45, newMonthly: 605.45, currentAnnual: 0, newAnnual: 0, source: 'contracts', currentPackageMonthly: 605.45, currentCustomerPortalMonthly: 0, currentSmartConnectMonthly: 0 } },
   });
-  const { text } = await parsePdf(Buffer.from(await file.arrayBuffer()));
+  const { text } = await parsePdf(await file.arrayBuffer());
   assert.match(file.name, /offerte-uitbreiding.pdf$/);
   for (const value of ['Uitbreidingen', 'Huidige prijsopbouw', 'Prijsvergelijking', '605,45', 'Aanpassing volgens', 'Werkdagen', 'consultant@example.test', '612345678', 'De inhoud van dit bericht', 'Troublefree B.V.']) assert.ok(text.includes(value), value);
   assert.doesNotMatch(text, /Layout: Diversen/);

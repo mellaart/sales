@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { LOCAL_SESSION_COOKIE, LOCAL_TRUSTED_DEVICE_COOKIE } from "@/lib/local-auth-shared";
-import { createId, ensureLocalSchema, query, queryWithoutSchema } from "@/lib/local-db";
+import { createId, ensureLocalSchema, query, queryWithoutSchema, withTransaction } from "@/lib/local-db";
 import { getEffectiveUserRole, getProtectedAdminProfile, isProtectedAdminEmail } from "@/lib/protected-admin";
 import type { ProfileRecord, UserRole } from "@/lib/supabase";
 import {
@@ -219,21 +219,79 @@ async function ensureBootstrapAdmin(email: string, password: string) {
   return rows[0] ?? null;
 }
 
-async function createSession(profile: DbProfile) {
+function newSession(profile: DbProfile, limit = Infinity): LocalSession {
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
+  const expiresAt = Math.min(limit, Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS);
+  return { access_token: token, expires_at: expiresAt, user: toLocalUser(profile) };
+}
 
+async function createSession(profile: DbProfile) {
+  const session = newSession(profile);
   await queryWithoutSchema(
     `insert into public.app_sessions (token_hash, user_id, expires_at)
      values ($1, $2, to_timestamp($3))`,
-    [hashToken(token), profile.id, expiresAt],
+    [hashToken(session.access_token), profile.id, session.expires_at],
   );
+  return session;
+}
 
-  return {
-    access_token: token,
-    expires_at: expiresAt,
-    user: toLocalUser(profile),
-  } satisfies LocalSession;
+// Separate namespace: an ordinary remembered-browser cookie can never renew a session.
+function deviceHash(accessToken: string, refreshToken: string) {
+  return `ios:${hashToken(accessToken)}:${hashToken(refreshToken)}`;
+}
+
+async function enrollPhone(profile: DbProfile, session: LocalSession) {
+  const refreshToken = randomBytes(32).toString("base64url");
+  const expiresAt = Math.floor(Date.now() / 1000) + TRUSTED_DEVICE_TTL_SECONDS;
+  await queryWithoutSchema("delete from public.app_trusted_devices where expires_at <= now()");
+  const result = await queryWithoutSchema(
+    `insert into public.app_trusted_devices (token_hash, user_id, expires_at)
+     select $1, p.id, to_timestamp($2) from public.profiles p
+     where p.id = $3 and p.two_factor_enabled and not p.must_set_password
+       and p.password_hash = $4 and p.two_factor_secret = $5`,
+    [deviceHash(session.access_token, refreshToken), expiresAt, profile.id, profile.password_hash, profile.two_factor_secret],
+  );
+  return result.rowCount ? { refreshToken, expiresAt } : null;
+}
+
+export async function renewPhoneSession(accessToken: string, refreshToken: string) {
+  return withTransaction(async client => {
+    // Both records must still exist. A logout, password reset or 2FA reset invalidates the pair.
+    const key = deviceHash(accessToken, refreshToken);
+    const { rows } = await client.query<DbProfile & { deadline: number }>(
+      `select p.id, p.email, p.full_name, p.job_title, p.workdays, p.mobile_phone, p.employee_relation_id,
+              p.role, p.must_set_password, p.two_factor_enabled, floor(extract(epoch from d.expires_at))::integer as deadline
+       from public.app_trusted_devices d
+       join public.app_sessions s on s.user_id = d.user_id and s.token_hash = $2
+       join public.profiles p on p.id = d.user_id
+       where d.token_hash = $1 and d.expires_at > now() and s.expires_at <= now()
+         and p.two_factor_enabled and p.two_factor_secret is not null and not p.must_set_password
+       for update of s, d, p`,
+      [key, hashToken(accessToken)],
+    );
+    const profile = rows[0];
+    if (!profile || profile.deadline <= Math.floor(Date.now() / 1000)) return null;
+    const session = newSession(profile, profile.deadline);
+    const next = randomBytes(32).toString("base64url");
+    // Rotate both secrets atomically. Never move the original 30-day deadline.
+    await client.query("delete from public.app_sessions where token_hash = $1", [hashToken(accessToken)]);
+    await client.query(
+      "insert into public.app_sessions (token_hash, user_id, expires_at) values ($1,$2,to_timestamp($3))",
+      [hashToken(session.access_token), profile.id, session.expires_at],
+    );
+    await client.query(
+      "update public.app_trusted_devices set token_hash = $2, last_used_at = now() where token_hash = $1",
+      [key, deviceHash(session.access_token, next)],
+    );
+    return { session, device: { refreshToken: next, expiresAt: profile.deadline } };
+  });
+}
+
+export async function forgetPhone(accessToken: string) {
+  await query(
+    "delete from public.app_trusted_devices where token_hash like $1",
+    [`ios:${hashToken(accessToken)}:%`],
+  );
 }
 
 async function createTrustedDevice(profile: DbProfile) {
@@ -440,7 +498,7 @@ export async function signInLocal(email: string, password: string, trustedDevice
   };
 }
 
-export async function verifyLocalTwoFactor(challengeToken: string, code: string, rememberDevice = false) {
+export async function verifyLocalTwoFactor(challengeToken: string, code: string, rememberDevice = false, phone = false) {
   await ensureLocalSchema();
 
   const { rows } = await queryWithoutSchema<
@@ -523,10 +581,15 @@ export async function verifyLocalTwoFactor(challengeToken: string, code: string,
     );
   }
 
-  await queryWithoutSchema("delete from public.app_2fa_challenges where token_hash = $1", [hashToken(challengeToken)]);
+  const consumed = await queryWithoutSchema(
+    "delete from public.app_2fa_challenges where token_hash = $1 and expires_at > now()", [hashToken(challengeToken)],
+  );
+  if (!consumed.rowCount) return { error: "2FA-controle is verlopen. Log opnieuw in." };
 
+  const session = await createSession(profile);
   return {
-    session: await createSession(profile),
+    session,
+    device: phone && !profile.must_set_password ? await enrollPhone(profile, session) : null,
     trustedDevice: rememberDevice ? await createTrustedDevice(profile) : null,
   };
 }

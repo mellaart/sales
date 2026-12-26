@@ -20,6 +20,7 @@ export async function POST(request: Request) {
     challengeToken?: unknown;
     code?: unknown;
     rememberDevice?: unknown;
+    enrollPhone?: unknown;
   } | null;
   const challengeToken = typeof body?.challengeToken === "string" ? body.challengeToken : "";
   const code = typeof body?.code === "string" ? body.code : "";
@@ -29,12 +30,16 @@ export async function POST(request: Request) {
     return jsonResponse({ error: "Vul de 2FA-code in." }, 400);
   }
 
-  const result = await verifyLocalTwoFactor(challengeToken, code, rememberDevice);
+  const phone = body?.enrollPhone === true && !rememberDevice;
+  const result = await verifyLocalTwoFactor(challengeToken, code, rememberDevice, phone);
   if ("error" in result) {
     return jsonResponse({ error: result.error }, 401);
   }
 
-  const response = jsonResponse({ data: { session: result.session, user: result.session.user } });
+  const response = jsonResponse({ data: {
+    session: result.session, user: result.session.user,
+    ...(result.device ? { device: result.device } : {}),
+  } });
   setLocalSessionCookie(response, result.session.access_token, result.session.expires_at);
   if (result.trustedDevice) {
     setLocalTrustedDeviceCookie(response, result.trustedDevice.token, result.trustedDevice.expiresAt);

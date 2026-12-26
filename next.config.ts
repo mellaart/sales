@@ -13,6 +13,18 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,
+  // Reserved token namespace. Both native and WebKit requests are handled
+  // before filesystem routes, including requests to APIs added in the future.
+  async rewrites() {
+    const source = "/api/:path*";
+    const destination = "/training-api/:path*";
+    return {
+      beforeFiles: [
+        { source, destination, has: [{ type: "cookie", key: "st_session", value: "training[.].*" }] },
+        { source, destination, has: [{ type: "header", key: "authorization", value: "Bearer training[.].*" }] },
+      ],
+    };
+  },
   async headers() {
     return [
       {

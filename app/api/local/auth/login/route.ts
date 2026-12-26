@@ -1,3 +1,5 @@
+import { trainingEmail } from "@/lib/training-identity";
+import { startTrainingSession } from "@/lib/training";
 import { NextResponse } from "next/server";
 import {
   readTrustedDeviceToken,
@@ -22,6 +24,14 @@ export async function POST(request: Request) {
 
   if (!email || !password) {
     return jsonResponse({ error: "Vul e-mailadres en wachtwoord in." }, 400);
+  }
+
+  if (email.trim().toLowerCase() === trainingEmail) {
+    // No production cookies, database access, MFA challenges or device grants.
+    const session = startTrainingSession(password);
+    return session
+      ? jsonResponse({ data: { session, user: session.user } })
+      : jsonResponse({ error: "Ongeldige inloggegevens." }, 401);
   }
 
   const result = await signInLocal(email, password, readTrustedDeviceToken(request));

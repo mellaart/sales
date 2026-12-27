@@ -21,10 +21,18 @@ function list(value: unknown): Row[] {
   return rows;
 }
 
-function hasMoreContacts(people: unknown) {
-  if (!record(people) || !record(people.meta)) return false;
-  const pagination = record(people.meta.pagination) ? people.meta.pagination : people.meta;
-  return Number(pagination.total_pages ?? pagination.last_page) > 1;
+function paginationOf(value: unknown): Row {
+  if (!record(value)) return {};
+  const meta = record(value.meta) ? value.meta : {};
+  if (record(meta.pagination)) return meta.pagination;
+  if (record(value.pagination)) return value.pagination;
+  return { ...value, ...meta };
+}
+
+function hasMorePages(value: unknown) {
+  const pagination = paginationOf(value);
+  return Number(pagination.total_pages ?? pagination.last_page) > 1 ||
+    Boolean(record(value) && record(value.links) && value.links.next);
 }
 
 async function pageOf(path: string, page: number, include?: string) {
@@ -35,35 +43,75 @@ async function pageOf(path: string, page: number, include?: string) {
   const response = await fetchWithSmartTradeTimeout(url.toString(), getSmartTradePullHeaders(), "live", { redirect: "error" });
   if (!response.ok) throw new Error("Ophalen uit Smart Trade mislukt.");
   const body = await response.json();
-  const rows = list(body.data);
-  const pagination = body.meta?.pagination ?? body.pagination ?? body;
+  const data = body.data ?? body;
+  const rows = list(!include && record(data) ? data.addresses ?? data.items ?? data.results ?? data : data);
+  const pagination = paginationOf(body);
   const last = Number(pagination.total_pages ?? pagination.last_page);
   if ((last > page && !rows.length) || (pagination.current_page != null && Number(pagination.current_page) !== page)) {
     throw new Error("Onvolledige pagina.");
   }
-  // Some contact endpoints are not paginated and ignore the page argument.
+  // Some nested endpoints are not paginated and ignore the page argument.
   const unpaged = !include && !Number.isFinite(last) && !body.links?.next && rows.length < 100;
   return { rows, done: !rows.length || last === page || unpaged };
 }
 
-// Don't use the capped, term-based quote search. Includes are not supported
-// on every installation. Only request individual contacts for software customers.
-async function contactsOf(relation: SmartTradeRelation) {
-  if (relation.includedContactPersons != null) return relation.includedContactPersons;
+// Request missing or paginated collections only for the selected software customers.
+async function relatedRows(id: string | number, collection: "addresses" | "contactpersons") {
   const rows: Row[] = [];
   const seen = new Set<string>();
   for (let page = 1; page <= 100; page++) {
-    const part = await pageOf("/relations/" + encodeURIComponent(relation.id) + "/contactpersons", page);
+    const part = await pageOf("/relations/" + encodeURIComponent(id) + "/" + collection, page);
     const key = JSON.stringify(part.rows);
-    if (seen.has(key)) throw new Error("Herhaalde contactpagina.");
+    if (seen.has(key)) throw new Error("Herhaalde pagina.");
     seen.add(key);
     rows.push(...part.rows.map(unwrapContactPersonRow));
     if (part.done) return rows;
   }
-  throw new Error("Onvolledige contactpersonen.");
+  throw new Error("Onvolledige lijst.");
 }
 
-function toEntry(relation: SmartTradeRelation, people: Row[]) {
+function flag(value: unknown) {
+  return value === true || value === 1 || value === "1" || value === "true";
+}
+
+function addressFields(row: Row) {
+  const number = text(row.number, row.houseNumber);
+  const suffix = text(row.numberAddition, row.houseNumberAddition, row.addition);
+  return {
+    street: text(row.street),
+    number: number && suffix && !number.endsWith(suffix) ? number + suffix : number,
+    postcode: text(row.postcode, row.postalCode),
+    city: text(row.city),
+    country: text(row.country, row.countryCode),
+    isContact: flag(row.isContact ?? row.contact),
+    isDelivery: flag(row.isDelivery ?? row.delivery),
+  };
+}
+
+function directoryAddresses(rows: Row[]) {
+  const unique = new Map<string, ReturnType<typeof addressFields>>();
+  for (const row of rows) {
+    if (contactPersonIsDeleted(row)) continue;
+    const address = addressFields(row);
+    const { street, number, postcode, city, country } = address;
+    if (!street && !postcode && !city) continue;
+    const key = JSON.stringify([street, number, postcode?.replace(/\s/g, ""), city, country]).toLowerCase();
+    const previous = unique.get(key);
+    if (previous) {
+      previous.isContact ||= address.isContact;
+      previous.isDelivery ||= address.isDelivery;
+    } else {
+      unique.set(key, address);
+    }
+  }
+  return [...unique.values()].sort((a, b) =>
+    Number(b.isContact) - Number(a.isContact) || Number(b.isDelivery) - Number(a.isDelivery)
+    || JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+
+function toEntry(relation: SmartTradeRelation, people: Row[], locations: Row[]) {
+  const addresses = directoryAddresses(locations);
+  const primary = addresses[0];
   const contacts = people.filter(row => !contactPersonIsDeleted(row)).map(row => {
     const person = mapPrimaryContact(row);
     return {
@@ -76,7 +124,7 @@ function toEntry(relation: SmartTradeRelation, people: Row[]) {
   const entry = {
     id: String(relation.id), name: getRelationName(relation), number: text(relation.debtorNumber),
     email: text(relation.email), phone: text(relation.phone, relation.phoneWork, relation.phoneMobile),
-    postcode: text(relation.postcode), city: text(relation.city), contacts,
+    postcode: primary?.postcode ?? null, city: primary?.city ?? null, addresses, contacts,
   };
   return { ...entry, version: createHash("sha256").update(JSON.stringify(entry)).digest("hex").slice(0, 32) };
 }
@@ -84,17 +132,22 @@ function toEntry(relation: SmartTradeRelation, people: Row[]) {
 async function loadDirectory() {
   let include = "customFields";
   let first;
-  for (const key of ["contactPersons", "contactpersons"]) {
-    const candidate = "customFields," + key;
+  // Prefer one request per page. Older installations reject unknown includes.
+  for (const candidate of [
+    "customFields,contactPersons,addresses", "customFields,contactpersons,addresses",
+    "customFields,contactPersons", "customFields,contactpersons", "customFields,addresses",
+  ]) {
     const probe = await pageOf("/relations", 1, candidate).catch(() => null);
-    if (probe?.rows.some(row => row.contactPersons != null || row.contactpersons != null) &&
-        probe.rows.some(row => row.customFields != null)) {
+    if (!probe?.rows.some(row => row.customFields != null)) continue;
+    const contacts = probe.rows.some(row => row.contactPersons != null || row.contactpersons != null);
+    const addresses = probe.rows.some(row => row.addresses != null);
+    if (contacts || addresses) {
       include = candidate;
       first = probe;
-      break;
+      if (contacts) break;
     }
   }
-  const customers: SmartTradeRelation[] = [];
+  const customers: { relation: SmartTradeRelation; locations: Row[] | null }[] = [];
   const seen = new Set<string>();
   for (let page = 1; ; page++) {
     if (page > 500) throw new Error("Onvolledige relatielijst.");
@@ -110,12 +163,14 @@ async function loadDirectory() {
       const relation = mapRelationRow({ ...row, id, customFields: fields });
       if (!relation || !isSoftwareRelation(relation) || contactPersonIsDeleted(row)) continue;
       const people = row.contactPersons ?? row.contactpersons;
-      if (people == null || hasMoreContacts(people)) {
+      if (people == null || hasMorePages(people)) {
         relation.includedContactPersons = null;
       } else {
         relation.includedContactPersons = list(people).map(unwrapContactPersonRow);
       }
-      customers.push(relation);
+      const locations = row.addresses == null || hasMorePages(row.addresses)
+        ? null : list(row.addresses).map(unwrapContactPersonRow);
+      customers.push({ relation, locations });
     }
     if (part.done) break;
   }
@@ -123,7 +178,10 @@ async function loadDirectory() {
   return mapWithConcurrency(customers, 4, async customer => {
     if (failed) throw new Error("Synchronisatie onderbroken.");
     try {
-      return toEntry(customer, await contactsOf(customer));
+      const { relation, locations } = customer;
+      const people = relation.includedContactPersons ?? await relatedRows(relation.id, "contactpersons");
+      const addresses = locations ?? await relatedRows(relation.id, "addresses");
+      return toEntry(relation, people, addresses);
     } catch (error) {
       failed = true;
       throw error;

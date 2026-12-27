@@ -111,8 +111,10 @@ export async function trainingResponse(request: Request, path: string, token: st
   }
   if (request.method === "POST" && path === "local/relations") {
     const body = await request.json().catch(() => null);
-    const cursor = "demo-directory-1";
-    const item = { ...relation, number: "42", version: "demo-1",
+    const cursor = "demo-directory-2";
+    const item = { ...relation, number: "42", version: "demo-2", city: "Voorbeeldstad",
+      addresses: [{ street: "Demolaan", number: "42", postcode: relation.postcode, city: "Voorbeeldstad",
+        country: "NL", isContact: true, isDelivery: true }],
       contacts: [{ id: "1", name: "Sam Voorbeeld", email: "sam@example.invalid" }] };
     return json({ data: { cursor, updated: body?.cursor === cursor ? [] : [item], removed: [] } });
   }

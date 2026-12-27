@@ -39,6 +39,7 @@ test("isolated training sessions, no employee grants, no privileged or external 
   }
   const directory = (await (await run(a, "local/relations", {cursor:""})).json()).data;
   assert.deepEqual(directory.updated.map(r=>r.id), ["42"]);
+  assert.equal(directory.updated[0].addresses[0].street, "Demolaan");
   assert.equal(directory.updated[0].contacts[0].email, "sam@example.invalid");
   assert.deepEqual((await (await run(a, "local/relations", {cursor:directory.cursor})).json()).data.updated, []);
   const created = await run(a, "local/data", { table: "deals", action: "insert", single: true, payload: { user_id: "other" } });

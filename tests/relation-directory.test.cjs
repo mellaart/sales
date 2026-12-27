@@ -52,7 +52,7 @@ test("session, password and role checked before accessing the directory", async 
   assert.equal((await run()).status,202);
   assert.equal(calls,1);
 });
-const customer = id => ({id,company:"Demo "+id,customFields:[{typeId:"6",value:"1"}],contactPersons:{data:[]}});
+const customer = id => ({id,company:"Demo "+id,customFields:[{typeId:"6",value:"1"}],contactPersons:{data:[]},addresses:{data:[]}});
 async function snapshot(d) {
   assert.equal(d.currentDirectory(),null);
   await new Promise(resolve=>setImmediate(resolve));
@@ -99,4 +99,47 @@ test("without includes only matching customers trigger paginated contact request
 test("failed pages never produce a partial snapshot",async()=>{
   const d=directory(url=>url.searchParams.get("page")==="1"?{data:[customer(4)]}:{});
   await assert.rejects(snapshot(d),/mislukt/);
+});
+test("postal and delivery addresses are merged, searchable fields are limited and address-only changes sync",async t=>{
+  let now=1000000,rev=1;
+  t.mock.method(Date,"now",()=>now);
+  const d=directory(url=>{
+    assert.equal(url.pathname,"/relations");
+    assert.ok(url.searchParams.get("include").includes("addresses"));
+    const base={street:"Demoweg",houseNumber:14,numberAddition:"B",postalCode:"1234 AB",city:"Stad",country:"NL",note:"private"};
+    const addresses=[
+      {street:"Park",number:rev,city:"Dorp",isDelivery:1},
+      {data:{...base,isContact:"1"}},
+      {...base,postcode:"1234AB",isDelivery:true},
+      {street:"private",deletedAt:"yesterday"},
+      {street:"",country:"NL"},
+    ];
+    return {data:[{...customer(8),addresses:{data:rev===3?[]:addresses}},customer(9)],meta:{last_page:1}};
+  });
+  const a=await snapshot(d);
+  const item=a.entries[0];
+  assert.equal(item.city,"Stad");
+  assert.equal(item.addresses.length,2);
+  assert.deepEqual(item.addresses[0],{street:"Demoweg",number:"14B",postcode:"1234 AB",city:"Stad",country:"NL",isContact:true,isDelivery:true});
+  assert.equal(item.addresses[1].number,"1");
+  assert.ok(!JSON.stringify(item).includes("private"));
+  now+=61000;rev++;
+  const b=await snapshot(d);
+  assert.deepEqual(d.changes(b,a.cursor).updated.map(r=>r.id),["8"]);
+  now+=61000;rev++;
+  const c=await snapshot(d);
+  assert.deepEqual(d.changes(c,b.cursor).updated[0].addresses,[]);
+  assert.equal(c.entries[0].city,null);
+});
+test("unsupported includes and truncated addresses use only eligible customers' address pages",async()=>{
+  const d=directory(url=>{
+    if(url.pathname==="/relations") {
+      if(url.searchParams.get("include").includes("addresses")) throw Error("unsupported");
+      return {data:[{...customer(3),addresses:{data:[],meta:{last_page:2}}},{id:4},{...customer(5),addresses:undefined}],last_page:1};
+    }
+    assert.match(url.pathname,/^\/relations\/(3|5)\/addresses$/);
+    const page=Number(url.searchParams.get("page"));
+    return {data:[{street:"Straat",number:page}],meta:{pagination:{total_pages:2}}};
+  });
+  assert.deepEqual((await snapshot(d)).entries.map(r=>r.addresses.length),[2,2]);
 });

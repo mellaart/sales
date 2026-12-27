@@ -5,7 +5,7 @@ import { changes, currentDirectory } from "@/lib/relation-directory";
 
 export const runtime = "nodejs";
 const json = (body: unknown, status = 200) =>
-  Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+  Response.json(body, { status, headers: { "Cache-Control": "private, no-store", "X-Relations-Schema": "2" } });
 
 export async function POST(request: Request) {
   try {

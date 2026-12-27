@@ -318,7 +318,7 @@ function booleanValue(value: unknown): boolean {
   return false;
 }
 
-function unwrapContactPersonRow(row: Record<string, unknown>) {
+export function unwrapContactPersonRow(row: Record<string, unknown>) {
   const nestedData = row.data;
   if (!nestedData || typeof nestedData !== "object" || Array.isArray(nestedData)) return row;
   return { ...row, ...(nestedData as Record<string, unknown>) };
@@ -330,7 +330,7 @@ function readContactPersonRows(json: SmartTradeContactPersonsApiResponse) {
   return [];
 }
 
-function mapPrimaryContact(row: Record<string, unknown>): SmartTradePrimaryContact | null {
+export function mapPrimaryContact(row: Record<string, unknown>): SmartTradePrimaryContact | null {
   const firstName = recordText(row, ["firstName", "firstname", "first_name"]);
   const initials = recordText(row, ["initials", "initial"]);
   const lastNamePrefix = recordText(row, ["lastNamePrefix", "lastnamePrefix", "last_name_prefix", "prefix"]);
@@ -605,7 +605,7 @@ function relationSearchText(relation: SmartTradeRelation) {
     .toLowerCase();
 }
 
-function isSoftwareRelation(relation: SmartTradeRelation) {
+export function isSoftwareRelation(relation: SmartTradeRelation) {
   return relation.customFields?.some((field) => (
     Number(field.typeId) === 6 && booleanValue(field.value)
   )) ?? false;
@@ -626,7 +626,7 @@ function readIncludedContactPersonRows(row: Record<string, unknown>) {
   return null;
 }
 
-function mapRelationRow(row: NonNullable<SmartTradeRelationsApiResponse["data"]>[number]) {
+export function mapRelationRow(row: NonNullable<SmartTradeRelationsApiResponse["data"]>[number]) {
   if (row.id === undefined || row.id === null) return null;
 
   return {
@@ -1101,7 +1101,7 @@ function contactPersonIsOnMailingList(row: Record<string, unknown>) {
   return keys.some((key) => booleanValue(row[key]));
 }
 
-function contactPersonIsDeleted(row: Record<string, unknown>) {
+export function contactPersonIsDeleted(row: Record<string, unknown>) {
   return Boolean(
     recordText(row, ["deletedAt", "deleted_at"]) ||
     booleanValue(row.deleted) ||
@@ -1109,7 +1109,7 @@ function contactPersonIsDeleted(row: Record<string, unknown>) {
   );
 }
 
-async function mapWithConcurrency<T, R>(items: T[], concurrency: number, mapper: (item: T) => Promise<R>) {
+export async function mapWithConcurrency<T, R>(items: T[], concurrency: number, mapper: (item: T) => Promise<R>) {
   const output = new Array<R>(items.length);
   let nextIndex = 0;
 

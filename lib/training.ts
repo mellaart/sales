@@ -90,7 +90,7 @@ export async function trainingResponse(request: Request, path: string, token: st
     switch (path) {
       case "local/auth/session": return json({ data: { session: session(token, state), user } });
       case "admin/role-tabs": return json({ storageReady: true, roleTabAccess: {
-        sales: { calculator: "write", deals: "write", assets: "write", implementation: "write" },
+        sales: { relations: "read", calculator: "write", deals: "write", assets: "write", implementation: "write" },
       } });
       case "prices": return json({ pricingConfig: {} });
       case "dashboard/customer-activities": return json({ activities: [] });
@@ -108,6 +108,13 @@ export async function trainingResponse(request: Request, path: string, token: st
   if (request.method === "POST" && path === "local/auth/logout") {
     sessions.delete(token);
     return json({ data: true });
+  }
+  if (request.method === "POST" && path === "local/relations") {
+    const body = await request.json().catch(() => null);
+    const cursor = "demo-directory-1";
+    const item = { ...relation, number: "42", version: "demo-1",
+      contacts: [{ id: "1", name: "Sam Voorbeeld", email: "sam@example.invalid" }] };
+    return json({ data: { cursor, updated: body?.cursor === cursor ? [] : [item], removed: [] } });
   }
   const prefs = path === "me/assets-preferences" || path === "me/implementation-preferences";
   if (prefs && request.method === "GET") return json(state.preferences.get(path) ?? {});

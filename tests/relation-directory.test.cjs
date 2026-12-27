@@ -1,0 +1,102 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { readFileSync } = require("node:fs");
+const ts = require("typescript");
+function load(file, deps = {}) {
+  const code = ts.transpileModule(readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText;
+  const exports = {};
+  new Function("exports", "require", code)(exports, name => deps[name] ?? {});
+  return exports;
+}
+const roles = load("lib/role-tabs.ts");
+const api = load("lib/smart-trade-api.ts");
+const directory = fetch => load("lib/relation-directory.ts", {
+  "node:crypto": require("node:crypto"),
+  "@/lib/smart-trade-api": api,
+  "@/lib/smart-trade-pull-test": {
+    getSmartTradePullConfig: () => ({baseUrl:"https://example.invalid"}),
+    getSmartTradePullHeaders: () => ({}),
+    fetchWithSmartTradeTimeout: async url => Response.json(await fetch(new URL(url))),
+  }
+});
+test("only sales and admin default to read, even for legacy settings; explicit decisions win", () => {
+  for (const input of [{},{sales:[],admin:{deals:"read"}}]) {
+    const access = roles.normalizeRoleTabAccess(input);
+    for (const role of roles.USER_ROLES) {
+      assert.equal(access[role].relations, ["sales","admin"].includes(role) ? "read" : "none");
+    }
+  }
+  const access = roles.normalizeRoleTabAccess({sales:{relations:"none"},admin:{relations:false},support:{relations:"write"}});
+  assert.equal(access.sales.relations,"none");
+  assert.equal(access.admin.relations,"none");
+  assert.equal(access.support.relations,"read");
+  assert.ok(!roles.getAccessibleTabs("admin").some(tab => tab.key === "relations"));
+});
+test("session, password and role checked before accessing the directory", async () => {
+  let profile = null, calls = 0;
+  const {POST} = load("app/api/local/relations/route.ts",{
+    "@/lib/local-auth": {getLocalSessionFromRequest:async()=>profile && ({user:{user_metadata:profile}})},
+    "@/lib/role-tabs":roles,
+    "@/lib/role-tab-access-storage":{readLocalRoleTabAccess:async()=>roles.normalizeRoleTabAccess({admin:{relations:"none"}})},
+    "@/lib/relation-directory":{currentDirectory:()=>{calls++;return null;}}
+  });
+  const run = () => POST(new Request("https://test.invalid?scope=all",{method:"POST",headers:{"content-type":"application/json"},body:'{"cursor":""}'}));
+  assert.equal((await run()).status,401);
+  for (profile of [{role:"support"},{role:"admin"},{role:"sales",must_set_password:true},{role:"wrong"}]) {
+    assert.equal((await run()).status,403);
+  }
+  assert.equal(calls,0);
+  profile = {role:"sales"};
+  assert.equal((await run()).status,202);
+  assert.equal(calls,1);
+});
+const customer = id => ({id,company:"Demo "+id,customFields:[{typeId:"6",value:"1"}],contactPersons:{data:[]}});
+async function snapshot(d) {
+  assert.equal(d.currentDirectory(),null);
+  await new Promise(resolve=>setImmediate(resolve));
+  return d.currentDirectory();
+}
+test("sync includes only software customers across pages and handles contacts, loss of eligibility and restarts", async t => {
+  let now=1000000,rev=1;
+  t.mock.method(Date,"now",()=>now);
+  const d=directory(url=>{
+    assert.equal(url.pathname,"/relations");
+    const page=Number(url.searchParams.get("page"));
+    if(page===1) return {data:[
+      {id:7,company:"Pin",customFields:[{typeId:7,value:true}]},
+      {...customer(8),customFields:[{typeId:6,value:false}]},
+      {...customer(9),contactPersons:{data:[{id:10,data:{firstName:"Sam",lastname:"Demo",phone:String(rev),iban:"private"}},{id:11,deletedAt:"yesterday"}]}},
+    ]};
+    if(page===2) return {data:[customer(20),rev===1?customer(21):{...customer(21),customFields:[]},...(rev>1?[customer(22)]:[])]};
+    return {data:[]};
+  });
+  const a=await snapshot(d);
+  assert.equal(d.currentDirectory(),a);
+  const all=d.changes(a,"");
+  assert.deepEqual(all.updated.map(r=>r.id),["9","20","21"]);
+  assert.equal(all.updated[0].contacts.length,1);
+  assert.equal(all.updated[0].contacts[0].name,"Sam Demo");
+  assert.ok(!JSON.stringify(all).includes("private"));
+  assert.deepEqual(d.changes(a,a.cursor).updated,[]);
+  now+=61000;rev++;
+  const b=await snapshot(d), delta=d.changes(b,a.cursor);
+  assert.deepEqual(delta.updated.map(r=>r.id),["9","22"]);
+  assert.deepEqual(delta.removed,["21"]);
+  assert.equal(d.changes(b,"unknown").needVersions,true);
+  assert.deepEqual(d.changes(b,"unknown",Object.fromEntries(all.updated.map(r=>[r.id,r.version]))),delta);
+});
+test("without includes only matching customers trigger paginated contact requests",async()=>{
+  const d=directory(url=>{
+    const first=url.searchParams.get("page")==="1";
+    if(url.pathname==="/relations") return {data:first?[{...customer(3),contactPersons:undefined},{id:4}]:[]};
+    assert.equal(url.pathname,"/relations/3/contactpersons");
+    return {data:[{id:first?11:12,name:first?"A":"B"}],meta:{pagination:{total_pages:2}}};
+  });
+  assert.equal((await snapshot(d)).entries[0].contacts.length,2);
+});
+test("failed pages never produce a partial snapshot",async()=>{
+  const d=directory(url=>url.searchParams.get("page")==="1"?{data:[customer(4)]}:{});
+  await assert.rejects(snapshot(d),/mislukt/);
+});

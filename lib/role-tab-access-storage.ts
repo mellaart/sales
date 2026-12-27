@@ -43,11 +43,12 @@ export async function readRoleTabAccess(service: ServiceClient | null) {
   return (await readStoredRoleTabAccess(service)).roleTabAccess;
 }
 
-export async function readLocalRoleTabAccess(): Promise<RoleTabAccessMap> {
+export async function readLocalRoleTabAccess(strict = false): Promise<RoleTabAccessMap> {
   try {
     const stored = await readStoredFile(ROLE_TAB_SETTINGS_BUCKET, ROLE_TAB_SETTINGS_FILE);
     return extractRoleTabAccess(JSON.parse(stored.toString("utf8")) as unknown);
-  } catch {
+  } catch (error) {
+    if (strict && (error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error;
     return ROLE_TAB_ACCESS;
   }
 }

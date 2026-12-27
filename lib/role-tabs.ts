@@ -3,6 +3,7 @@ import type { UserRole } from "@/lib/supabase";
 export type AppTabKey =
   | "calculator"
   | "deals"
+  | "relations"
   | "implementation"
   | "assets"
   | "worldline"
@@ -50,6 +51,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 
 export const APP_TABS: AppTabConfig[] = [
   { key: "calculator", label: "Nieuwe klant", href: "/calculator", pathPrefix: "/calculator" },
+  { key: "relations", label: "Relaties (app)", href: "/relaties", pathPrefix: "/relaties" },
   { key: "deals", label: "Deals", href: "/deals", pathPrefix: "/deals" },
   { key: "implementation", label: "Implementatie", href: "/implementatie", pathPrefix: "/implementatie" },
   { key: "assets", label: "Offerte", href: "/assets", pathPrefix: "/assets" },
@@ -66,7 +68,7 @@ export const APP_TABS: AppTabConfig[] = [
 ];
 
 export const ROLE_TAB_ACCESS: RoleTabAccessMap = {
-  sales: buildRoleAccess(["calculator", "deals", "assets", "implementation"]),
+  sales: buildRoleAccess(["calculator", "deals", "assets", "implementation"], ["relations"]),
   consultant: buildRoleAccess(["deals", "assets", "implementation"], ["prices", "postcode"]),
   support: buildRoleAccess(["deals", "assets", "testen"]),
   support_plus: buildRoleAccess(["deals", "assets"], ["prices", "postcode"]),
@@ -87,7 +89,7 @@ export const ROLE_TAB_ACCESS: RoleTabAccessMap = {
     "workActivities",
     "mailchimp",
     "admin",
-  ], ["log"]),
+  ], ["log", "relations"]),
 };
 
 const VALID_TAB_KEYS = new Set<AppTabKey>(APP_TABS.map((tab) => tab.key));
@@ -112,7 +114,8 @@ function buildRoleAccess(writeTabs: AppTabKey[], readTabs: AppTabKey[] = []): Re
   const readTabSet = new Set(readTabs);
 
   return APP_TABS.reduce((access, tab) => {
-    access[tab.key] = writeTabSet.has(tab.key) ? (tab.key === "log" ? "read" : "write") : readTabSet.has(tab.key) ? "read" : "none";
+    const readOnly = tab.key === "log" || tab.key === "relations";
+    access[tab.key] = writeTabSet.has(tab.key) ? (readOnly ? "read" : "write") : readTabSet.has(tab.key) ? "read" : "none";
     return access;
   }, {} as Record<AppTabKey, TabPermission>);
 }
@@ -166,6 +169,7 @@ export function normalizeRoleTabAccess(input: unknown): RoleTabAccessMap {
       });
 
       access[role] = buildRoleAccess(writeTabs);
+      access[role].relations = ROLE_TAB_ACCESS[role].relations;
       return access;
     }
 
@@ -178,7 +182,7 @@ export function normalizeRoleTabAccess(input: unknown): RoleTabAccessMap {
       const rawPermission = rawPermissions[tab.key];
       roleAccess[tab.key] =
         rawPermission === undefined ? ROLE_TAB_ACCESS[role][tab.key] : normalizePermission(rawPermission);
-      if (tab.key === "log" && roleAccess[tab.key] === "write") roleAccess[tab.key] = "read";
+      if ((tab.key === "log" || tab.key === "relations") && roleAccess[tab.key] === "write") roleAccess[tab.key] = "read";
       return roleAccess;
     }, {} as Record<AppTabKey, TabPermission>);
 
@@ -214,5 +218,5 @@ export function canWriteTab(
 }
 
 export function getAccessibleTabs(role: UserRole | null, accessMap: RoleTabAccessMap = ROLE_TAB_ACCESS) {
-  return APP_TABS.filter((tab) => canAccessTab(role, tab.key, accessMap));
+  return APP_TABS.filter((tab) => tab.key !== "relations" && canAccessTab(role, tab.key, accessMap));
 }

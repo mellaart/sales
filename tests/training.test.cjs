@@ -37,6 +37,10 @@ test("isolated training sessions, no employee grants, no privileged or external 
   for (const table of ["profiles", "app_settings", "app_sessions", "audit_log", "__proto__"]) {
     assert.equal((await run(a, "local/data", { table, action: "insert", payload: {} })).status, 403);
   }
+  const directory = (await (await run(a, "local/relations", {cursor:""})).json()).data;
+  assert.deepEqual(directory.updated.map(r=>r.id), ["42"]);
+  assert.equal(directory.updated[0].contacts[0].email, "sam@example.invalid");
+  assert.deepEqual((await (await run(a, "local/relations", {cursor:directory.cursor})).json()).data.updated, []);
   const created = await run(a, "local/data", { table: "deals", action: "insert", single: true, payload: { user_id: "other" } });
   const { data } = await created.json();
   assert.ok(data.id);

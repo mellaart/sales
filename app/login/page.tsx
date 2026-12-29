@@ -280,6 +280,7 @@ export default function LoginPage() {
                 required
                 minLength={useRecoveryCode ? 12 : 6}
                 maxLength={useRecoveryCode ? 14 : 6}
+                autoFocus
                 autoComplete={useRecoveryCode ? "off" : "one-time-code"}
                 placeholder={useRecoveryCode ? "XXXX-XXXX-XXXX" : "000000"}
               />

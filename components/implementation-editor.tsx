@@ -807,6 +807,7 @@ export default function ImplementationEditor({ implementationId }: { implementat
   const canAssign = canManageImplementation;
   const canView = canManageImplementation || canAccessTab(role, "implementation", roleTabAccess);
   const canEdit = canManageImplementation || canWriteTab(role, "implementation", roleTabAccess);
+  const canEditStatus = canManageImplementation || (role === "consultant" && canEdit);
 
   useEffect(() => () => {
     if (portalMobilePhoneSaveTimerRef.current !== null) {
@@ -2163,7 +2164,7 @@ export default function ImplementationEditor({ implementationId }: { implementat
           <section className="card panel">
             <div className="eyebrow">Niet gevonden</div>
             <h1>Implementatie niet beschikbaar</h1>
-            <p className="subtext">Dit dossier bestaat niet of is niet aan jou toegewezen.</p>
+            <p className="subtext">Dit dossier bestaat niet of is niet toegankelijk.</p>
             <Link href="/implementatie" className="secondary-button">
               <ArrowLeft size={16} /> Terug naar implementaties
             </Link>
@@ -3092,7 +3093,7 @@ export default function ImplementationEditor({ implementationId }: { implementat
         <ImplementationSection key={`management:${user?.id}`} preference="managementOpen" title="Implementatie beheren" eyebrow="Planning en voortgang">
           <div className="top-row">
             <StatusPill tone={canManageImplementation ? "success" : "neutral"}>
-              {canManageImplementation ? "Beheren" : "Alleen Erik kan wijzigen"}
+              {canManageImplementation ? "Beheren" : canEditStatus ? "Status en notities wijzigen" : "Alleen lezen"}
             </StatusPill>
           </div>
 
@@ -3124,14 +3125,14 @@ export default function ImplementationEditor({ implementationId }: { implementat
               <ImplementationSelect
                 className="input implementation-dark-select"
                 value={implementation.status}
-                disabled={!canManageImplementation || saving}
+                disabled={!canEditStatus || saving}
                 onValueChange={(value) => void saveImplementation(
                   { status: value as ImplementationStatus },
                   value === "cancelled" ? "Implementatie geannuleerd en gekoppelde deal gearchiveerd." : "Status bijgewerkt.",
                 )}
               >
                 {IMPLEMENTATION_STATUSES.map((status) => (
-                  <option key={status} value={status}>{IMPLEMENTATION_STATUS_LABELS[status]}</option>
+                  <option key={status} value={status} disabled={role === "consultant" && status === "cancelled"}>{IMPLEMENTATION_STATUS_LABELS[status]}</option>
                 ))}
               </ImplementationSelect>
             </label>
@@ -3139,7 +3140,7 @@ export default function ImplementationEditor({ implementationId }: { implementat
             <ImplementationNotesField
               label="Interne notities"
               value={implementation.notes ?? ""}
-              disabled={!canManageImplementation || saving}
+              disabled={!canEditStatus || saving}
               placeholder="Planning, afspraken of aandachtspunten"
               onChange={(value) => setImplementation({ ...implementation, notes: value })}
               onBlur={(value) => void saveImplementation(

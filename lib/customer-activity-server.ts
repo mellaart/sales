@@ -102,6 +102,7 @@ function canReadImplementationActivity(
     row.created_by === actor.user.id ||
     row.assigned_consultant_id === actor.user.id ||
     row.owner_user_id === actor.user.id ||
+    actor.profile.role === "consultant" ||
     actor.profile.role === "manager" ||
     isLocalAdmin(actor.profile)
   );

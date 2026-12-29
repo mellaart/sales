@@ -73,6 +73,7 @@ import {
   type DealCalculatorInputs,
   type DealRecord,
   type ProfileRecord,
+  canViewAllDeals,
   getProfileDisplayName,
   getSupabaseClient,
   getUserDisplayName,
@@ -2047,10 +2048,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   );
   const canEditDeal = Boolean(
     user && (
-      role === "admin" ||
-      role === "manager" ||
-      role === "support" ||
-      role === "support_plus" ||
+      canViewAllDeals(role) ||
       dealOwnerId === user.id
     ),
   );
@@ -2211,7 +2209,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
                   <select
                     className="input"
                     value={dealOwnerId ?? ""}
-                    disabled={!salesConsultantsLoaded || salesConsultantBusy}
+                    disabled={!salesConsultantsLoaded || salesConsultantBusy || (role === "consultant" && dealOwnerId !== user?.id)}
                     onChange={(event) => void handleSalesConsultantChange(event.currentTarget.value)}
                   >
                     {!salesConsultantsLoaded ? <option value="">Gebruikers laden...</option> : null}
@@ -2903,7 +2901,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
               </article>
 
               <DealImplementationDetails key={implementation.id} implementation={implementation}
-                canEdit={canManageImplementation} userId={user?.id ?? ""}
+                canEdit={canManageImplementation || role === "consultant"} canAssign={canManageImplementation} userId={user?.id ?? ""}
                 onSaved={patch => setImplementation(current => current ? { ...current, ...patch } : current)} />
 
               <article className="implementation-communication-card">

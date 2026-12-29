@@ -332,6 +332,11 @@ async function getAccessWhere(
   }
 
   if (table === "deals") {
+    if (actor.profile.role === "consultant") {
+      const permission = getTabPermission(actor.profile.role, "deals", await readLocalRoleTabAccess());
+      if (permission === "none") return ["false"];
+      if (action !== "select" && permission !== "write") throw new Error("Je hebt alleen leesrechten voor Deals.");
+    }
     if (canReadAllDeals(actor.profile.role) || isLocalAdmin(actor.profile)) return [];
     values.push(actor.user.id);
     const userParameter = `$${values.length}`;
@@ -367,10 +372,7 @@ async function getAccessWhere(
 
     if (isLocalAdmin(actor.profile) || actor.profile.role === "manager") return [];
 
-    if (actor.profile.role === "consultant") {
-      values.push(actor.user.id);
-      return [`"assigned_consultant_id" = $${values.length}`];
-    }
+    if (actor.profile.role === "consultant") return [];
 
     values.push(actor.user.id);
     return [`"created_by" = $${values.length}`];
@@ -449,6 +451,10 @@ export async function executeLocalTableQuery(input: LocalTableQuery, actor: Acto
 
   if (!serviceMode && !actor) throw new Error("Niet ingelogd.");
 
+  if (!serviceMode && actor?.profile.role === "consultant" && table === "deals" && input.action === "upsert") {
+    throw new Error("Gebruik aanmaken of wijzigen voor een deal.");
+  }
+
   if (input.action === "upsert" && table === "implementations") {
     throw new Error("Implementaties kunnen alleen vanuit een calculator-deal worden aangemaakt.");
   }
@@ -512,12 +518,10 @@ export async function executeLocalTableQuery(input: LocalTableQuery, actor: Acto
     table === "implementations" &&
     actor &&
     !isProtectedAdminEmail(actor.user.email) &&
-    [
-      "status",
-      "notes",
-      "progress",
-      "dns_domain",
-    ].some((column) => Object.prototype.hasOwnProperty.call(rawPayload, column))
+    (actor.profile.role === "consultant" && input.action === "update" && rawPayload.status !== "cancelled"
+      ? ["progress", "dns_domain"]
+      : ["status", "notes", "progress", "dns_domain"]
+    ).some((column) => Object.prototype.hasOwnProperty.call(rawPayload, column))
   ) {
     throw new Error("Alleen Erik Mellaart kan Implementatie beheren wijzigen.");
   }
@@ -537,7 +541,8 @@ export async function executeLocalTableQuery(input: LocalTableQuery, actor: Acto
     throw new Error("Alleen Erik Mellaart kan een implementatie toewijzen.");
   }
 
-  const payload = cleanPayload(table, input.payload, actor);
+  // Ownership defaults belong to creation only. A partial edit must preserve the original author.
+  const payload = cleanPayload(table, input.payload, input.action === "update" && (table === "deals" || table === "implementations") ? null : actor);
   const columns = Object.keys(payload).map((column) => normalizeColumn(table, column));
   if (columns.length === 0) throw new Error("Geen gegevens ontvangen.");
 
@@ -609,6 +614,17 @@ export async function executeLocalTableQuery(input: LocalTableQuery, actor: Acto
   }
 
   const accessWhere = await getAccessWhere(table, input.action, actor, serviceMode, values);
+  if (!serviceMode && actor?.profile.role === "consultant" && table === "deals") {
+    if (!input.filters?.some(filter => filter.column === "id" && filter.op === "eq")) throw new Error("Selecteer een deal.");
+    if ("archived_at" in payload) {
+      values.push(actor.user.id);
+      accessWhere.push(`"user_id" = $${values.length}`);
+    }
+    if ("user_id" in payload) {
+      values.push(actor.user.id, payload.user_id);
+      accessWhere.push(`("user_id" = $${values.length - 1} or "user_id" = $${values.length})`);
+    }
+  }
 
   const where = appendFilters(table, input.filters, values, accessWhere);
   if (where.length === 0) throw new Error("Wijzigen zonder selectie is niet toegestaan.");

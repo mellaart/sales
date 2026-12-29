@@ -166,7 +166,7 @@ export function canManageRoles(role: UserRole | null) {
 }
 
 export function canViewAllDeals(role: UserRole | null) {
-  return role === "admin" || role === "manager" || role === "support" || role === "support_plus";
+  return role === "admin" || role === "manager" || role === "consultant" || role === "support" || role === "support_plus";
 }
 
 function normalizeText(value: unknown): string | null {

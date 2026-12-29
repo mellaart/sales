@@ -17,8 +17,8 @@ const fields = [
 type Field = typeof fields[number][0];
 const packages = ["Exact Online", "Snelstart", "Twinfield", "King", "Overig"];
 
-export default function DealImplementationDetails({ implementation, canEdit, userId, onSaved }: {
-  implementation: ImplementationRecord; canEdit: boolean; userId: string;
+export default function DealImplementationDetails({ implementation, canEdit, canAssign, userId, onSaved }: {
+  implementation: ImplementationRecord; canEdit: boolean; canAssign: boolean; userId: string;
   onSaved: (patch: Partial<ImplementationRecord>) => void;
 }) {
   const [values, setValues] = useState(() => Object.fromEntries(fields.map(([key]) => [key, implementation[key] ?? ""])) as Record<Field, string>);
@@ -30,7 +30,7 @@ export default function DealImplementationDetails({ implementation, canEdit, use
   useEffect(() => {
     let active = true;
     const client = getSupabaseClient();
-    if (!canEdit || !client) return;
+    if (!canAssign || !client) return;
     void (async () => {
       const { data, error } = await client.from("profiles").select("id,email,full_name,role").order("full_name", { ascending: true });
       if (!active) return;
@@ -38,7 +38,7 @@ export default function DealImplementationDetails({ implementation, canEdit, use
       else { setUsers((data ?? []) as ProfileRecord[]); setUsersLoaded(true); }
     })();
     return () => { active = false; };
-  }, [canEdit]);
+  }, [canAssign]);
 
   async function save() {
     const client = getSupabaseClient();
@@ -50,7 +50,7 @@ export default function DealImplementationDetails({ implementation, canEdit, use
         const value = values[key].trim() || null;
         if (value !== (implementation[key] || null)) patch[key] = value;
       }
-      if (consultant !== (implementation.assigned_consultant_id ?? "")) {
+      if (canAssign && consultant !== (implementation.assigned_consultant_id ?? "")) {
         const person = users.find(profile => profile.id === consultant);
         if (consultant && !person) throw new Error("Kies een beschikbare consultant.");
         Object.assign(patch, {
@@ -80,7 +80,7 @@ export default function DealImplementationDetails({ implementation, canEdit, use
     <div className="implementation-communication-icon"><SlidersHorizontal size={22} /></div>
     <div className="implementation-communication-copy">
       <h3>Implementatiegegevens</h3>
-      <p>Vul de inrichting en planning in en wijs een implementatieconsultant toe.</p>
+      <p>Vul de inrichting en planning in.</p>
       <fieldset disabled={!canEdit || busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className="implementation-data-grid">
           {fields.map(([key, label, type]) => <label className="input-wrap" key={key}>

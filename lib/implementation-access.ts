@@ -30,9 +30,7 @@ function implementationIsVisible(
   actor: ImplementationActor,
 ) {
   if (isLocalAdmin(actor.profile) || actor.profile.role === "manager") return true;
-  if (actor.profile.role === "consultant") {
-    return implementation.assigned_consultant_id === actor.user.id;
-  }
+  if (actor.profile.role === "consultant") return true;
   return implementation.created_by === actor.user.id;
 }
 

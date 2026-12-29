@@ -458,7 +458,7 @@ export default function HomeDashboard() {
             <div className="top-row">
               <div>
                 <p className="subtext">
-                  {role === "manager" || role === "admin"
+                  {role === "manager" || role === "admin" || role === "consultant"
                     ? "Overzicht van alle implementaties."
                     : "Overzicht van de implementaties die jij mag bekijken."}
                 </p>
@@ -640,7 +640,7 @@ export default function HomeDashboard() {
             ))}
             {!loading && recentDeals.length === 0 ? <div className="save-status">Nog geen deals gevonden.</div> : null}
           </div>
-          {canViewAllDeals(role) ? <p className="subtext">Je bekijkt data op manager/admin niveau.</p> : null}
+          {canViewAllDeals(role) ? <p className="subtext">Je ziet de deals van het hele team.</p> : null}
         </ImplementationSection>
       </div>
     </div>

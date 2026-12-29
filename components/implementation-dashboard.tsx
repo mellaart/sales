@@ -87,7 +87,7 @@ export default function ImplementationDashboard() {
   const canAssign = isProtectedAdminEmail(user?.email);
   const canView = canAssign || canAccessTab(role, "implementation", roleTabAccess);
   const canEdit = canAssign || canWriteTab(role, "implementation", roleTabAccess);
-  const seesAllImplementations = role === "manager" || role === "admin";
+  const seesAllImplementations = role === "manager" || role === "admin" || role === "consultant";
 
   const loadRoleAccess = useCallback(async () => {
     try {
@@ -324,9 +324,7 @@ export default function ImplementationDashboard() {
             <p>
               {seesAllImplementations
                 ? "Overzicht van alle nieuwe klantimplementaties."
-                : role === "consultant"
-                  ? "Je ziet uitsluitend implementaties die aan jou zijn toegewezen."
-                  : "Volg de implementaties die vanuit jouw gewonnen calculator-deals zijn gestart."}
+                : "Volg de implementaties die vanuit jouw gewonnen calculator-deals zijn gestart."}
             </p>
           </div>
           <div className="brand-actions">
@@ -474,7 +472,7 @@ export default function ImplementationDashboard() {
                       )}
                     >
                       {IMPLEMENTATION_STATUSES.map((status) => (
-                        <option key={status} value={status}>{IMPLEMENTATION_STATUS_LABELS[status]}</option>
+                        <option key={status} value={status} disabled={role === "consultant" && status === "cancelled"}>{IMPLEMENTATION_STATUS_LABELS[status]}</option>
                       ))}
                     </ImplementationSelect>
                   </label>

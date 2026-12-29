@@ -802,7 +802,7 @@ export function clearLocalSessionCookie(response: NextResponse) {
 }
 
 export function canReadAllDeals(role: UserRole | null) {
-  return role === "admin" || role === "manager" || role === "support" || role === "support_plus";
+  return role === "admin" || role === "manager" || role === "consultant" || role === "support" || role === "support_plus";
 }
 
 export function isLocalAdmin(profile: Pick<ProfileRecord, "email" | "role">) {

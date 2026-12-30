@@ -109,6 +109,12 @@ export async function trainingResponse(request: Request, path: string, token: st
     sessions.delete(token);
     return json({ data: true });
   }
+  if (request.method === "POST" && path === "local/assets") {
+    const body = await request.json().catch(() => null);
+    const cursor = "demo-assets-1";
+    const item = { id: "812", owner: "42", name: "Smart Trade Starter licentie eerste gebruiker", quantity: 1, version: "demo-1" };
+    return json({ data: { cursor, updated: body?.cursor === cursor ? [] : [item], removed: [] } });
+  }
   if (request.method === "POST" && path === "local/relations") {
     const body = await request.json().catch(() => null);
     const cursor = "demo-directory-2";

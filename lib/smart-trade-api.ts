@@ -1464,3 +1464,46 @@ export async function startMailchimpContactsRefresh(
   });
   return currentMailchimpRefreshStatus();
 }
+
+// A compact projection for mobile previews. Never send serials, descriptions,
+// agreement details or prices in the company-wide directory.
+export async function loadAssetPreviews() {
+  const config = getConfig();
+  const headers = getHeaders(config);
+  const url = buildAssetsUrl(config.baseUrl);
+  const now = Date.now();
+  const seen = new Set<string>();
+  const entries = [];
+  let pages = 1;
+  let total: number | undefined;
+  for (let page = 1; page <= pages; page++) {
+    url.searchParams.set("page", String(page));
+    const response = await fetchWithTimeout(url.toString(), headers, config.timeoutMs);
+    const json = await readSmartTradeJson<SmartTradeAssetsApiResponse & {
+      meta?: { pagination?: { current_page?: number; total_pages?: number; total?: number } };
+    }>(response);
+    const p = json.meta?.pagination;
+    if (!Array.isArray(json.data) || !p || Number(p.current_page) !== page ||
+        !Number.isSafeInteger(Number(p.total_pages)) || Number(p.total_pages) < 1 ||
+        Number(p.total_pages) > 500 || !Number.isSafeInteger(Number(p.total)) ||
+        (page > 1 && (pages !== Number(p.total_pages) || total !== Number(p.total)))) {
+      throw new Error("Onvolledige assetpagina.");
+    }
+    pages = Number(p.total_pages);
+    total = Number(p.total);
+    for (const asset of json.data) {
+      const id = String(asset.id);
+      if (!/^\d+$/.test(id) || seen.has(id)) throw new Error("Ongeldige assetlijst.");
+      seen.add(id);
+      if (asset.owner === null || asset.owner === 0) continue;
+      const owner = String(asset.owner);
+      if (!/^\d+$/.test(owner)) throw new Error("Onbekende asset-eigenaar.");
+      const start = Date.parse(asset.commissionedAt ?? "");
+      if (isAssetDecommissioned(asset, start > now ? start : now)) continue;
+      entries.push({ id, owner, name: asset.name?.trim() || 'Asset ' + id,
+        quantity: getAssetQuantity(asset), futureStartDate: start > now ? assetCalendar.format(start) : null });
+    }
+  }
+  if (seen.size !== total) throw new Error("Onvolledige assetlijst.");
+  return entries;
+}

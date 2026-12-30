@@ -1,4 +1,5 @@
 import { getServiceClient } from "@/lib/admin-api";
+import { deliverPendingApprovalNotifications } from "@/lib/deal-approval-notification";
 import { snapshotHashFromDeal } from "@/lib/deal-approval-server";
 import type { DealFulfillmentStatus } from "@/lib/deal-fulfillment-queue";
 import { getDealRelationId } from "@/lib/deal-relation";
@@ -177,9 +178,13 @@ export async function processApprovedDeals(filter?: { approvalId?: string; dealI
     console.error("Automatische verwerking van goedgekeurde offerte mislukt:", error);
     return waiting("Verwerking is uitgesteld. Sales probeert het opnieuw.");
   });
-  await query(
+  const saved = await query(
     `update public.app_settings set payload=(payload - 'attempt' - 'message' - 'orderIds') || $2::jsonb,updated_at=now()
-     where key=$1 and payload->>'attempt'=$3`,
+     where key=$1 and payload->>'attempt'=$3 returning key`,
     [job.key, JSON.stringify(result), attempt],
   );
+  if (saved.rows.length && (result.status === "done" || result.status === "skipped")) {
+    const planningKey = `deal-approval-notification:planning:${job.payload.approvalId}:${job.payload.tokenVersion}`;
+    await deliverPendingApprovalNotifications(planningKey).catch(() => console.error("Planningsmail blijft in de wachtrij."));
+  }
 }

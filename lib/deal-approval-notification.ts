@@ -4,8 +4,21 @@ import { sendWithSendmail } from "@/lib/customer-intake-notification";
 
 type QuoteDetails = { packageName?: string | null; totalUsers?: number | null; monthlyTotal?: number | null; implementationTotal?: number | null; modules?: unknown; calculatorInputs?: unknown };
 
-type Notification = { quoteDetails?: QuoteDetails; method?: string; buttonLabel?: string; reason?: string; quoteTitle?: string; dealId: string; customerName: string; acceptedAt: string; name: string; email: string; planning?: { work: string[]; administration?: string; quoteAuthor?: string | null } };
+type Planning = { work: string[]; administration?: string; quoteAuthor?: string | null; ticketId?: string; orderIds?: string[] };
+type Notification = { quoteDetails?: QuoteDetails; method?: string; buttonLabel?: string; reason?: string; quoteTitle?: string; dealId: string; customerName: string; acceptedAt: string; name: string; email: string; planning?: Planning };
 const manualMethods = new Set(["manual", "telephone_override", "telephone", "without_approval"]);
+const smartTradeEditUrl = "https://troublefree.app.smarttrade.nl/v3/redesign";
+
+function planningReferences(planning: Planning) {
+  const ticketId = planning.ticketId;
+  const orderIds = planning.orderIds ?? [];
+  return [
+    ticketId ? `Ticketnummer: ${ticketId} · ${smartTradeEditUrl}/ticket/${ticketId}/edit` : "Ticketnummer: nog niet beschikbaar",
+    ...(orderIds.length
+      ? orderIds.map(id => `Ordernummer: ${id} · ${smartTradeEditUrl}/order/${id}/edit`)
+      : ["Ordernummer: nog niet beschikbaar"]),
+  ];
+}
 
 function quoteDetailText(details: QuoteDetails | undefined): string[] {
   if (!details) return [];
@@ -51,7 +64,7 @@ function quoteDetailText(details: QuoteDetails | undefined): string[] {
   return text;
 }
 
-export function approvalNotificationMessage(input: Notification, recipient: string, sender: string) {
+export function approvalNotificationMessage(input: Notification, recipient: string, sender: string, cc: string[] = []) {
   const url = new URL(`/deals/${encodeURIComponent(input.dealId)}`, process.env.SALES_PUBLIC_URL || "https://sales.troublefree.nl").toString();
   const date = new Intl.DateTimeFormat("nl-NL", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Amsterdam" }).format(new Date(input.acceptedAt));
   const override = input.method === "telephone_override" || input.method === "without_approval";
@@ -68,11 +81,12 @@ export function approvalNotificationMessage(input: Notification, recipient: stri
     `Medewerker: ${input.planning.quoteAuthor || "Onbekend"}`,
     `Status: ${heading}`,
     `Vastgelegd op: ${date}`,
-    "", "Werkzaamheden:", ...input.planning.work, "", `Bekijk de deal: ${url}`,
+    "", "Werkzaamheden:", ...input.planning.work, "", ...planningReferences(input.planning), "", `Bekijk de deal: ${url}`,
     "", "Alvast bedankt!", "", "Groet,", "Smart Trade Sales",
   ] : [heading, "", `Klant: ${input.customerName || "Onbekende klant"}`, `Naam: ${input.name}`, `E-mailadres: ${input.email}`, `Vastgelegd op: ${date}`, ...(manual ? [`Gebruikte knop: ${buttonLabel}`, `Offerte: ${input.quoteTitle || ""}`, ...quoteDetailText(input.quoteDetails), "", `Reden: ${input.reason || ""}`] : []), "", `Bekijk de deal: ${url}`]).join("\n");
   return [
     `From: Smart Trade Sales <${sender}>`, `To: ${recipient}`,
+    ...(cc.length ? [`Cc: ${cc.join(", ")}`] : []),
     `Subject: =?UTF-8?B?${Buffer.from(`${subject} - ${input.customerName || "klant"}`).toString("base64")}?=`,
     `Date: ${new Date().toUTCString()}`, "MIME-Version: 1.0",
     'Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "",
@@ -85,10 +99,14 @@ export async function deliverPendingApprovalNotifications(onlyKey: string | null
   const sender = (process.env.SALES_NOTIFICATION_FROM_EMAIL || "notifications@sales.troublefree.nl").trim();
   if (![recipient, sender].every(value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) throw new Error("Ongeldig e-mailadres voor akkoordmeldingen.");
   const { rows } = await query<{ key: string }>(
-    `select key from public.app_settings where key like 'deal-approval-notification:%'
-     and ($1::text is null or key = $1)
-     and (payload->>'status' in ('pending', 'failed') or (payload->>'status' = 'sending' and updated_at < now() - interval '5 minutes'))
-     order by updated_at limit 10`, [onlyKey],
+    `select mail.key from public.app_settings mail
+     left join public.app_settings fulfillment on mail.key like 'deal-approval-notification:planning:%'
+       and fulfillment.key = replace(mail.key, 'deal-approval-notification:planning:', 'deal-fulfillment:')
+     where mail.key like 'deal-approval-notification:%'
+     and ($1::text is null or mail.key = $1)
+     and (fulfillment.key is null or fulfillment.payload->>'status' in ('done', 'skipped'))
+     and (mail.payload->>'status' in ('pending', 'failed') or (mail.payload->>'status' = 'sending' and mail.updated_at < now() - interval '5 minutes'))
+     order by mail.updated_at limit 10`, [onlyKey],
   );
   let sent = 0;
   let failed = 0;
@@ -106,8 +124,9 @@ export async function deliverPendingApprovalNotifications(onlyKey: string | null
     }
     try {
       const to = notification.planning ? "planning@troublefree.nl" : manual ? "Jesper@smarttrade.nl" : recipient;
+      const cc: string[] = [];
       if (notification.planning) {
-        const { rows: authors } = await query<{ name: string | null }>(
+        const { rows: details } = await query<{ name: string | null; consultant_email: string | null; ticket_id: string | null; order_ids: string[] | null; saved_order_ids: string | null; billing_order_id: string | null }>(
           `select coalesce(
              (select nullif(btrim(a.actor_name), '') from public.audit_log a
               where a.entity_type = 'deals' and a.entity_id = d.id::text
@@ -116,13 +135,35 @@ export async function deliverPendingApprovalNotifications(onlyKey: string | null
              nullif(btrim(d.sales_name), ''),
              nullif(btrim(p.full_name), ''),
              nullif(split_part(p.email, '@', 1), '')
-           ) as name
+           ) as name, p.email as consultant_email,
+           coalesce(fulfillment.payload->>'ticketId', deal_ticket.payload->>'ticketId', legacy_ticket.payload->>'ticketId') as ticket_id,
+           array(select jsonb_array_elements_text(coalesce(fulfillment.payload->'orderIds', '[]'::jsonb))) as order_ids,
+           coalesce(billing.payload->>'orderId', i.smart_trade_order_id) as saved_order_ids,
+           coalesce(deal_ticket.payload->>'orderId', deal_ticket.payload->>'billingOrder',
+             legacy_ticket.payload->>'orderId', legacy_ticket.payload->>'billingOrder') as billing_order_id
            from public.deals d left join public.profiles p on p.id = d.user_id
-           where d.id = $1`, [notification.dealId],
+           left join public.implementations i on i.deal_id = d.id
+           left join public.app_settings fulfillment on fulfillment.key = replace($2, 'deal-approval-notification:planning:', 'deal-fulfillment:')
+           left join public.app_settings deal_ticket on deal_ticket.key = 'deal-ticket:' || d.id::text
+           left join public.app_settings legacy_ticket on legacy_ticket.key = 'implementation-ticket:' || i.id::text
+           left join public.app_settings billing on billing.key = 'deal-order:' || d.id::text and billing.payload->>'status' is distinct from 'pending'
+           where d.id = $1`, [notification.dealId, row.key],
         );
-        notification.planning.quoteAuthor = authors[0]?.name;
+        const detail = details[0];
+        const ticketId = detail?.ticket_id ?? "";
+        const orderIds = detail?.order_ids?.length ? detail.order_ids : (detail?.saved_order_ids ?? "").split(",");
+        notification.planning.quoteAuthor = detail?.name;
+        notification.planning.ticketId = /^[1-9][0-9]*$/.test(ticketId) ? ticketId : undefined;
+        notification.planning.orderIds = [...new Set(
+          [...orderIds, detail?.billing_order_id ?? ""].map(id => id.trim()).filter(id => /^[1-9][0-9]*$/.test(id)),
+        )];
+        cc.push("jesper@smarttrade.nl");
+        const consultant = detail?.consultant_email?.trim().toLowerCase();
+        if (consultant && /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z0-9-]+$/i.test(consultant) && consultant !== to && !cc.includes(consultant)) {
+          cc.push(consultant);
+        }
       }
-      await sendWithSendmail(process.env.SALES_SENDMAIL_PATH || "/usr/sbin/sendmail", sender, approvalNotificationMessage(notification, to, sender));
+      await sendWithSendmail(process.env.SALES_SENDMAIL_PATH || "/usr/sbin/sendmail", sender, approvalNotificationMessage(notification, to, sender, cc));
       await query(`update public.app_settings set payload = (payload - 'error') || '{"status":"sent"}'::jsonb, updated_at = now() where key = $1`, [row.key]);
       sent++;
     } catch (error) {

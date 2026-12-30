@@ -34,9 +34,10 @@ test('planning mail is queued for selected modules and standalone miscellaneous 
     await db.exec(`create table app_settings(key text primary key, payload jsonb, updated_at timestamptz default now());
       create table deals(id text primary key, user_id text, sales_name text);
       create table profiles(id text primary key, full_name text, email text);
+      create table implementations(id text primary key, deal_id text, smart_trade_order_id text);
       create table audit_log(id integer primary key, actor_id text, actor_name text, action text, entity_type text, entity_id text);
-      insert into deals values ('deal', 'consultant', 'Huidige consultant'), ('legacy', 'consultant', 'Oorspronkelijke salesnaam');
-      insert into profiles values ('consultant', 'Huidige consultant', 'consultant@example.test');
+      insert into deals values ('deal', 'consultant', 'Huidige consultant'), ('legacy', 'jesper', 'Oorspronkelijke salesnaam');
+      insert into profiles values ('consultant', 'Huidige consultant', 'consultant@example.test'), ('jesper', 'Jesper', 'Jesper@smarttrade.nl');
       insert into audit_log values
         (1, null, 'Systeem', 'insert', 'deals', 'deal'),
         (2, 'maker', 'Offertemaker', 'insert', 'deals', 'deal'),
@@ -54,6 +55,7 @@ test('planning mail is queued for selected modules and standalone miscellaneous 
     const eligible = { ...deal, calculator_inputs: quote(modules) };
     const moduleKey = await queueDealPlanningNotification(db, eligible, approval);
     assert.equal(await queueDealPlanningNotification(db, eligible, approval), moduleKey);
+    await db.exec(`insert into app_settings(key, payload) values ('deal-fulfillment:approval:1', '{"status":"processing"}')`);
     await queueDealPlanningNotification(db, { ...deal, id: 'legacy', modules: [], calculator_inputs: quote(miscellaneous) },
       { ...approval, id: 'miscellaneous' }, 'without_approval');
 
@@ -66,7 +68,10 @@ test('planning mail is queued for selected modules and standalone miscellaneous 
         messages.push(message);
       } },
     });
-    assert.deepEqual(await notifications.deliverPendingApprovalNotifications(), { sent: 0, failed: 2 });
+    assert.deepEqual(await notifications.deliverPendingApprovalNotifications(moduleKey), { sent: 0, failed: 0 });
+    assert.equal((await db.query("select payload->>'status' as status from app_settings where key = $1", [moduleKey])).rows[0].status, 'pending');
+    assert.deepEqual(await notifications.deliverPendingApprovalNotifications(), { sent: 0, failed: 1 });
+    await db.exec(`update app_settings set payload = '{"status":"done","ticketId":"456","orderIds":["444","445"]}' where key = 'deal-fulfillment:approval:1'`);
     unavailable = false;
     await Promise.all([notifications.deliverPendingApprovalNotifications(), notifications.deliverPendingApprovalNotifications()]);
     assert.equal(messages.length, 2);
@@ -78,9 +83,15 @@ test('planning mail is queued for selected modules and standalone miscellaneous 
     assert.match(moduleMail, /\/deals\/deal/);
     assert.match(moduleMail, /Vestiging Noord/);
     assert.match(moduleMail, /Alvast bedankt!/);
+    assert.match(moduleMail, /Ticketnummer: 456 · https:\/\/troublefree\.app\.smarttrade\.nl\/v3\/redesign\/ticket\/456\/edit/);
+    for (const id of ['444', '445']) assert.ok(moduleMail.includes(`Ordernummer: ${id} · https://troublefree.app.smarttrade.nl/v3/redesign/order/${id}/edit`));
+    assert.match(messages[bodies.indexOf(moduleMail)], /Cc: jesper@smarttrade\.nl, consultant@example\.test\r\n/);
     const miscMail = bodies.find((body) => body.includes('Consultancy op locatie'));
     assert.match(miscMail, /Medewerker: Oorspronkelijke salesnaam/);
     assert.match(miscMail, /Doorgaan zonder akkoord/);
+    assert.match(miscMail, /Ticketnummer: nog niet beschikbaar/);
+    assert.match(miscMail, /Ordernummer: nog niet beschikbaar/);
+    assert.match(messages[bodies.indexOf(miscMail)], /Cc: jesper@smarttrade\.nl\r\n/);
   } finally { await db.close(); }
 });
 

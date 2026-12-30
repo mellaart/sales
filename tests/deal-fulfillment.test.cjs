@@ -73,8 +73,12 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     };
     const dbApi = { query: (sql, args) => db.query(sql, args), createId: require('node:crypto').randomUUID };
     const queue = load('lib/deal-fulfillment-queue.ts', { '@/lib/local-db': dbApi });
+    const planningDeliveries = [];
     const worker = load('lib/approved-deal-fulfillment.ts', {
       '@/lib/admin-api': { getServiceClient: () => null },
+      '@/lib/deal-approval-notification': { deliverPendingApprovalNotifications: async (key) => {
+        planningDeliveries.push({ key, state: await queue.getDealFulfillmentStatus('deal') });
+      } },
       '@/lib/deal-approval-server': { snapshotHashFromDeal: deal => String(deal.implementation_total) },
       '@/lib/deal-relation': load('lib/deal-relation.ts'),
       '@/lib/implementation-order': load('lib/implementation-order.ts'),
@@ -122,6 +126,7 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     assert.equal((await current()).status, 'waiting', 'an acknowledged update still needs read-back confirmation');
     assert.equal((await current()).ticketId, '456');
     assert.match((await current()).message, /Project op verkooporder 444/);
+    assert.deepEqual(planningDeliveries, []);
     assert.equal(calls.length, 6);
     assert.equal(calls[2].body.employee, 22);
     assert.equal(calls[4].method, 'PUT');
@@ -139,6 +144,10 @@ test('approved deals wait for a relation, create orders before the ticket, and s
     await reschedule();
     await worker.processApprovedDeals();
     assert.deepEqual(await current(), { status: 'done', orderIds: ['444'], ticketId: '456', message: undefined });
+    assert.deepEqual(planningDeliveries, [{
+      key: 'deal-approval-notification:planning:approval:1',
+      state: { status: 'done', orderIds: ['444'], ticketId: '456', message: undefined },
+    }]);
     assert.equal(orderProject, 456);
     assert.deepEqual(calls.slice(7).map(call => call.method), ['GET', 'PUT', 'GET'], 'retry only updates the existing order');
     await worker.processApprovedDeals();

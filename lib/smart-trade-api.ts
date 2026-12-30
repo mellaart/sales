@@ -605,10 +605,21 @@ function relationSearchText(relation: SmartTradeRelation) {
     .toLowerCase();
 }
 
+const SOFTWARE_CUSTOMER = 6;
+const MOBILE_CUSTOMER_FIELDS = [SOFTWARE_CUSTOMER, 25, 26]; // Smart Trade, Worldline, CCV
+
+function hasCustomerField(relation: SmartTradeRelation, ids: readonly number[]) {
+  return relation.customFields?.some(field =>
+    ids.includes(Number(field.typeId)) && booleanValue(field.value)
+  ) ?? false;
+}
+
 export function isSoftwareRelation(relation: SmartTradeRelation) {
-  return relation.customFields?.some((field) => (
-    Number(field.typeId) === 6 && booleanValue(field.value)
-  )) ?? false;
+  return hasCustomerField(relation, [SOFTWARE_CUSTOMER]);
+}
+
+export function isMobileCustomer(relation: SmartTradeRelation) {
+  return hasCustomerField(relation, MOBILE_CUSTOMER_FIELDS);
 }
 
 function readIncludedContactPersonRows(row: Record<string, unknown>) {

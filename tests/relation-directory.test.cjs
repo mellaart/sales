@@ -58,7 +58,7 @@ async function snapshot(d) {
   await new Promise(resolve=>setImmediate(resolve));
   return d.currentDirectory();
 }
-test("sync includes only software customers across pages and handles contacts, loss of eligibility and restarts", async t => {
+test("sync filters mobile customers across pages and handles contacts, loss of eligibility and restarts", async t => {
   let now=1000000,rev=1;
   t.mock.method(Date,"now",()=>now);
   const d=directory(url=>{
@@ -142,4 +142,25 @@ test("unsupported includes and truncated addresses use only eligible customers' 
     return {data:[{street:"Straat",number:page}],meta:{pagination:{total_pages:2}}};
   });
   assert.deepEqual((await snapshot(d)).entries.map(r=>r.addresses.length),[2,2]);
+});
+
+test("mobile sync includes Smart Trade, Worldline and CCV once, with incremental changes", async t => {
+  let now = 1000000, changed = false;
+  t.mock.method(Date, "now", () => now);
+  const row = (id, ...types) => ({...customer(id), customFields: types.map(typeId => ({typeId, value:"ja"}))});
+  const d = directory(url => ({ data: url.searchParams.get("page") !== "1" ? [] : [
+    row(1,6), row(2,"25"), row(3,26), row(4,6,25,26), row(5,25,26),
+    row(6,7), {...row(7,25),deleted:true},
+    {...customer(8),customFields:[{typeId:25,value:"0"},{typeId:26,value:false}]},
+    changed ? row(9,26) : row(9), changed ? row(10) : row(10,25),
+    changed ? row(11,26) : row(11,6,26),
+  ] }));
+  const first = await snapshot(d);
+  assert.deepEqual(d.changes(first,"").updated.map(r=>r.id),["1","2","3","4","5","10","11"]);
+  assert.equal(api.isSoftwareRelation(row(2,25,26)),false);
+  changed=true;
+  now+=61000;
+  const delta=d.changes(await snapshot(d), first.cursor);
+  assert.deepEqual(delta.updated.map(r=>r.id),["9"]);
+  assert.deepEqual(delta.removed,["10"]);
 });

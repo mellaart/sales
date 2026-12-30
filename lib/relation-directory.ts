@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  contactPersonIsDeleted, getRelationName, isSoftwareRelation, mapPrimaryContact,
+  contactPersonIsDeleted, getRelationName, isMobileCustomer, mapPrimaryContact,
   mapRelationRow, mapWithConcurrency, unwrapContactPersonRow, type SmartTradeRelation,
 } from "@/lib/smart-trade-api";
 import { fetchWithSmartTradeTimeout, getSmartTradePullConfig, getSmartTradePullHeaders } from "@/lib/smart-trade-pull-test";
@@ -55,7 +55,7 @@ async function pageOf(path: string, page: number, include?: string) {
   return { rows, done: !rows.length || last === page || unpaged };
 }
 
-// Request missing or paginated collections only for the selected software customers.
+// Request missing or paginated collections only for the selected mobile customers.
 async function relatedRows(id: string | number, collection: "addresses" | "contactpersons") {
   const rows: Row[] = [];
   const seen = new Set<string>();
@@ -153,7 +153,7 @@ async function loadDirectory() {
     if (page > 500) throw new Error("Onvolledige relatielijst.");
     const part = page === 1 && first ? first : await pageOf("/relations", page, include);
     if (part.rows.length && !part.rows.some(row => Object.hasOwn(row, "customFields"))) {
-      throw new Error("Smart Trade-klantkenmerk ontbreekt.");
+      throw new Error("Klantkenmerken ontbreken.");
     }
     for (const row of part.rows) {
       const id = text(row.id);
@@ -161,7 +161,7 @@ async function loadDirectory() {
       seen.add(id);
       const fields = row.customFields == null ? [] : list(row.customFields);
       const relation = mapRelationRow({ ...row, id, customFields: fields });
-      if (!relation || !isSoftwareRelation(relation) || contactPersonIsDeleted(row)) continue;
+      if (!relation || !isMobileCustomer(relation) || contactPersonIsDeleted(row)) continue;
       const people = row.contactPersons ?? row.contactpersons;
       if (people == null || hasMorePages(people)) {
         relation.includedContactPersons = null;

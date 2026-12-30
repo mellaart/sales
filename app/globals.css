@@ -7952,6 +7952,81 @@ html[data-app-theme="customer"] .primary-button {
   box-shadow: 0 10px 22px rgba(31,116,209,0.2);
 }
 
+html[data-app-theme="customer"] .deals-archive-switch {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+}
+
+html[data-app-theme="customer"] :is(.deals-archive-button, .deals-filter-button):hover {
+  background: var(--surface-control-hover);
+}
+
+html[data-app-theme="customer"] :is(.deals-archive-button, .deals-filter-button, .secondary-button).active {
+  background: #dcecff;
+  border-color: var(--accent-text);
+  color: var(--text-strong);
+  box-shadow: none;
+}
+
+html[data-app-theme="customer"] :is(.deals-archive-button, .deals-filter-button) strong {
+  color: var(--accent-soft);
+  background: transparent;
+}
+
+html[data-app-theme="customer"] :is(.search-input, .price-table-filter-input)::placeholder {
+  color: var(--text-soft);
+  opacity: 1;
+}
+
+html[data-app-theme="customer"] :is(.deals-stat span, .deal-date, .deal-meta-grid, .save-status) {
+  color: var(--text-soft);
+}
+
+html[data-app-theme="customer"] :is(.stat-icon, .dashboard-customer-activity-icon, .dashboard-customer-activity-copy span) {
+  color: var(--accent-soft);
+}
+
+html[data-app-theme="customer"] :is(.secondary-button.danger, .danger-button, .development-remove-button, .work-task-delete, .work-line-delete, .order-test-remove) {
+  color: #a51d31;
+  background: #fff3f4;
+  border-color: #e7adb5;
+}
+
+html[data-app-theme="customer"] :is(.secondary-button.danger, .danger-button, .development-remove-button, .work-task-delete, .work-line-delete, .order-test-remove):hover:not(:disabled) {
+  background: #ffe1e5;
+  border-color: var(--danger);
+}
+
+html[data-app-theme="customer"] :is(
+  .save-status.success, .dashboard-stat-success .stat-icon, .dashboard-implementation-clear,
+  .dashboard-customer-activity-clear, .calculator-module-card.active .calculator-module-state,
+  .worldline-check-item.success, .mailchimp-alert.success, .mailchimp-connection-status > .success,
+  .customer-intake-mandate-heading strong
+) {
+  color: #105e3c;
+}
+
+html[data-app-theme="customer"] :is(
+  .dashboard-stat-danger .stat-icon, .dashboard-invoice-row > svg, .dashboard-overdue-date span,
+  .dashboard-overdue-date strong, .order-test-article-message.error, .worldline-check-item.danger,
+  .mailchimp-alert.danger, .mailchimp-failure-message, .mailchimp-connection-status > .danger
+) {
+  color: #a51d31;
+}
+
+html[data-app-theme="customer"] :is(
+  .dashboard-stat-warning .stat-icon, .dashboard-stat-upcoming .stat-icon,
+  .dashboard-missing-row .dashboard-overdue-date span, .dashboard-missing-row .dashboard-overdue-date strong,
+  .dashboard-missing-row > svg, .deal-manual-approval em, .recovery-code-warning,
+  .worldline-check-item.warning, .mailchimp-alert:where(:not(.danger, .success)), .mailchimp-conflict, .mailchimp-connection-status > .warning
+) {
+  color: #774600;
+}
+
+html[data-app-theme="customer"] :is(.worldline-check-item, .dashboard-implementation-clear, .dashboard-customer-activity-clear, .mailchimp-failure-message) svg {
+  color: inherit;
+}
+
 html[data-app-theme="customer"] .status-pill.success,
 html[data-app-theme="customer"] .implementation-work-note-save-state,
 html[data-app-theme="customer"] .implementation-work-item-check.completed,

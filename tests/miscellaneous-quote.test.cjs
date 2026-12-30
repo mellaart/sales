@@ -120,3 +120,34 @@ test('choosing Uitbreidingen keeps the full quote even when all lines are miscel
   for (const value of ['Uitbreidingen', 'Huidige prijsopbouw', 'Prijsvergelijking', '605,45', 'Aanpassing volgens', 'Werkdagen', 'consultant@example.test', '612345678', 'De inhoud van dit bericht', 'Troublefree B.V.']) assert.ok(text.includes(value), value);
   assert.doesNotMatch(text, /Layout: Diversen/);
 });
+
+test('Teams installation precedes the closing only for remote module quotes without travel', async () => {
+  const { createQuotePdfFile } = load('lib/pdf.ts');
+  const remote = { key: 'mailchimp', name: 'Mailchimp', qty: 1, monthlyPrice: 30, total: 30, requiresTravel: false };
+  const onsite = { ...remote, key: 'kassa', name: 'Kassa', requiresTravel: true };
+  const setup = { group: 'Implementatie', label: 'Implementatie Mailchimp', moduleKey: remote.key, quantity: 1, amount: 385, cadence: 'once', requiresTravel: false };
+  async function render(overrides) {
+    const file = await createQuotePdfFile({
+      quoteTitle: 'Uitbreidingen', customerName: 'Testbedrijf', contactName: 'Test', salesName: 'Test Consultant',
+      includeVat: false, totalUsers: 1, selectedModules: [remote], quoteLayout: 'assets-expansion',
+      result: { name: 'Basic', key: 'basic', implementationAfterAdjustment: 385 },
+      includeTravelCosts: false, travelCostTotal: 0, assetsExpansion: { lines: [setup] }, ...overrides,
+    });
+    return (await parsePdf(await file.arrayBuffer())).text.replace(/\s+/g, ' ');
+  }
+  const expected = 'Installatie De installatie vindt standaard plaats via Microsoft Teams. Indien u de voorkeur geeft aan installatie door een consultant op locatie, dan worden hiervoor additionele reiskosten in rekening gebracht.';
+  for (const overrides of [{}, {quoteLayout:'compact', assetsExpansion:null}, {quoteLayout:'standard', assetsExpansion:null}]) {
+    const text = await render(overrides);
+    assert.ok(text.includes(expected), text);
+    assert.ok(text.indexOf(expected) < text.indexOf('Tot slot'));
+    assert.doesNotMatch(text, /Reiskosten worden separaat/);
+  }
+  for (const overrides of [
+    { selectedModules: [remote, onsite] }, { includeTravelCosts: true }, { travelCostTotal: 75 },
+    { extraTravelVisits: 1 }, { assetsExpansion: { lines: [setup, {...setup, requiresTravel: true}] } },
+    { selectedModules: [], assetsExpansion: { lines: [miscellaneous] } },
+  ]) assert.doesNotMatch(await render(overrides), /standaard plaats via Microsoft Teams/);
+  const withTravel = await render({ includeTravelCosts: true, travelCostTotal: 75 });
+  assert.match(withTravel, /Reiskosten/);
+  assert.doesNotMatch(withTravel, /standaard plaats via Microsoft Teams/);
+});

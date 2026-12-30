@@ -862,6 +862,26 @@ function addFooter(doc: jsPDF, salesName: string, salesEmail?: string, salesPhon
   }
 }
 
+function showTeamsInstallation(input: OfferTemplateInput) {
+  if (input.includeTravelCosts || (input.travelCostTotal ?? 0) > 0 || (input.extraTravelVisits ?? 0) > 0) return false;
+
+  const modules = input.selectedModules.filter(module => module.qty > 0);
+  const lines = input.assetsExpansion?.lines.filter(line => line.quantity > 0 && (line.moduleKey || line.group === "Implementatie")) ?? [];
+  if (modules.some(module => module.requiresTravel !== false)) return false;
+  if (lines.some(line => line.requiresTravel === true)) return false;
+  return modules.length > 0 || lines.some(line => line.requiresTravel === false);
+}
+
+function addQuoteClosing(doc: jsPDF, y: number, installation: boolean, text: { closing: string; contact: string }) {
+  if (installation) {
+    y = addSectionTitle(doc, "Installatie", ensurePage(doc, y + 2, 28));
+    y = addParagraph(doc, "De installatie vindt standaard plaats via Microsoft Teams. Indien u de voorkeur geeft aan installatie door een consultant op locatie, dan worden hiervoor additionele reiskosten in rekening gebracht.", y);
+  }
+  y = addSectionTitle(doc, "Tot slot", y + 2);
+  y = addParagraph(doc, text.closing, y);
+  return addParagraph(doc, text.contact, y);
+}
+
 async function buildQuotePdf(input: OfferTemplateInput) {
   const doc = new jsPDF({ compress: true });
   const layout = getQuoteLayout(input.quoteLayout);
@@ -869,6 +889,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
   const isAssetsExpansionLayout = isAssetQuoteLayout(layout.key);
   const expansionLines = input.assetsExpansion?.lines ?? [];
   const miscellaneousOnly = layout.key === "miscellaneous";
+  const installation = !miscellaneousOnly && showTeamsInstallation(input);
   const text = getOfferTextBlocks(input);
   const licenseRows = getLicenseRows(input);
   const supportRows = getSupportRows(input);
@@ -925,9 +946,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
       y = addQuoteGuidance(doc, guidanceText, y);
     }
 
-    y = addSectionTitle(doc, "Tot slot", y + 2);
-    y = addParagraph(doc, text.closing, y);
-    y = addParagraph(doc, text.contact, y);
+    y = addQuoteClosing(doc, y, installation, text);
 
     addSignature(doc, input, y, logoDataUrl, troublefreeBadgeDataUrl, miscellaneousOnly);
     addFooter(doc, input.salesName, input.salesEmail, input.salesPhone);
@@ -1012,7 +1031,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
     y = addBullets(doc, text.implementationOptions, y);
   }
   y = addParagraph(doc, getImplementationText(input), y);
-  if (!input.includeTravelCosts) {
+  if (!input.includeTravelCosts && !installation) {
     y = addParagraph(doc, "Reiskosten worden separaat afgestemd en zijn exclusief btw.", y);
   }
 
@@ -1035,9 +1054,7 @@ async function buildQuotePdf(input: OfferTemplateInput) {
     y = addParagraph(doc, text.hardware, y);
   }
 
-  y = addSectionTitle(doc, "Tot slot", y + 2);
-  y = addParagraph(doc, text.closing, y);
-  y = addParagraph(doc, text.contact, y);
+  y = addQuoteClosing(doc, y, installation, text);
 
   addSignature(doc, input, y, logoDataUrl, troublefreeBadgeDataUrl, miscellaneousOnly);
 

@@ -120,6 +120,7 @@ function normalizeInputs(
     includeVat: Boolean(deal.calculator_inputs?.includeVat ?? deal.include_vat ?? false),
     includeSupport: deal.calculator_inputs?.includeSupport ?? true,
     includeTravelCosts: deal.calculator_inputs?.includeTravelCosts ?? true,
+    extraTravelVisits: deal.calculator_inputs?.extraTravelVisits ?? 0,
     travelPostcodePrefix: normalizePostcodePrefix(deal.calculator_inputs?.travelPostcodePrefix ?? ""),
     customerPortalOptionKeys: Array.isArray(customerPortalOptionKeys)
       ? customerPortalOptionKeys.filter((key): key is string => typeof key === "string")
@@ -447,6 +448,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
   const includeVat = false;
   const [includeSupport, setIncludeSupport] = useState(true);
   const [includeTravelCosts, setIncludeTravelCosts] = useState(true);
+  const [extraTravelVisits, setExtraTravelVisits] = useState(0);
   const [travelPostcodePrefix, setTravelPostcodePrefix] = useState("");
   const [selectedCustomerPortalOptionKeys, setSelectedCustomerPortalOptionKeys] = useState<string[]>([]);
   const saveQueue = useRef(createSaveQueue());
@@ -573,6 +575,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       setManualImplementationAdjustment(inputs.manualImplementationAdjustment);
       setIncludeSupport(inputs.includeSupport ?? true);
       setIncludeTravelCosts(inputs.includeTravelCosts ?? true);
+      setExtraTravelVisits(inputs.extraTravelVisits ?? 0);
       setTravelPostcodePrefix(inputs.travelPostcodePrefix ?? "");
       setSelectedCustomerPortalOptionKeys(inputs.customerPortalOptionKeys ?? []);
       setSmartConnectConnections(inputs.smartConnectConnections ?? 0);
@@ -1372,6 +1375,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
             manualImplementationAdjustment: expansionTotals.once,
             includeVat,
             includeTravelCosts: effectiveIncludeTravelCosts,
+            extraTravelVisits,
             travelPostcodePrefix,
             travelCostPerDay: travelCostQuote?.pricePerDay ?? 0,
             travelCostTotal,
@@ -1417,6 +1421,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
         includeVat,
         includeSupport,
         includeTravelCosts: effectiveIncludeTravelCosts,
+        extraTravelVisits,
         travelPostcodePrefix,
         travelCostPerDay: travelCostQuote?.pricePerDay ?? 0,
         travelCostTotal,
@@ -1501,6 +1506,7 @@ export default function DealEditor({ dealId, focusMode = false }: { dealId: stri
       developmentHourlyRate,
       result: adjustedResult,
       includeTravelCosts: effectiveIncludeTravelCosts,
+      extraTravelVisits,
       travelPostcodePrefix,
       travelRegion: travelCostQuote?.postcodeRow?.region ?? null,
       travelDescription: travelCostQuote?.postcodeRow?.description ?? "",

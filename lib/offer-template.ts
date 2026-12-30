@@ -15,6 +15,7 @@ export type OfferModule = {
   qty: number;
   total: number;
   noPackageSwitch?: boolean;
+  requiresTravel?: boolean;
   workItems?: string[];
 };
 
@@ -47,6 +48,7 @@ export type OfferTemplateInput = {
   developmentHourlyRate?: number;
   result: PricingResult;
   includeTravelCosts?: boolean;
+  extraTravelVisits?: number;
   travelPostcodePrefix?: string;
   travelRegion?: number | null;
   travelDescription?: string;

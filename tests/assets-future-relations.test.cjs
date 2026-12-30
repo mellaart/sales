@@ -38,6 +38,7 @@ test('software and all-relation searches do not share cached results', async () 
 test('asset endpoint validates and forwards the selected reference date', async () => {
   const calls = [];
   const route = load('app/api/smart-trade/assets/by-relation/route.ts', {
+    '@/lib/planner-asset': load('lib/planner-asset.ts'),
     'next/server': { NextResponse: { json: (body, options) => ({ body, ...options }) } },
     '@/lib/smart-trade-api': { getRelationAssetSnapshot: async (...args) => { calls.push(args); return { assets: [], availableStartDates: ['2027-01-01'] }; } },
   });

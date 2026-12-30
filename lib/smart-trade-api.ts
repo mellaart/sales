@@ -1471,6 +1471,7 @@ export async function loadAssetPreviews() {
   const config = getConfig();
   const headers = getHeaders(config);
   const url = buildAssetsUrl(config.baseUrl);
+  const classes = await getCachedAssetClasses(config, headers);
   const now = Date.now();
   const seen = new Set<string>();
   const entries = [];
@@ -1500,7 +1501,11 @@ export async function loadAssetPreviews() {
       if (!/^\d+$/.test(owner)) throw new Error("Onbekende asset-eigenaar.");
       const start = Date.parse(asset.commissionedAt ?? "");
       if (isAssetDecommissioned(asset, start > now ? start : now)) continue;
-      entries.push({ id, owner, name: asset.name?.trim() || 'Asset ' + id,
+      // Only the number of connections is needed, never the description itself.
+      const count = Number(asset.description?.match(/smart\s*connect\D*(\d+)/i)?.[1]);
+      entries.push({ id, owner, assetClassId: getAssetClassId(asset), assetClass: getAssetClassName(asset, classes),
+        connections: Number.isSafeInteger(count) && count > 0 ? count : null,
+        name: asset.name?.trim() || 'Asset ' + id,
         quantity: getAssetQuantity(asset), futureStartDate: start > now ? assetCalendar.format(start) : null });
     }
   }

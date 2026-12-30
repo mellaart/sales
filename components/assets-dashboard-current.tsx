@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { mobileAssets, sameQuoteAssets, type MobileAsset } from "@/lib/mobile-assets";
+import { hasMobilePortal, localQuoteAssets, sameLocalAssets, sameQuoteAssets } from "@/lib/mobile-assets";
 import { useRouter } from "next/navigation";
 import { Boxes, Building2, ChevronRight, FileText, Hash, Mail, MapPin, Search, Sparkles, Trash2, UserRound } from "lucide-react";
 import { getPackageAdministrationNames, getAdministrationAssets } from "@/lib/asset-administrations";
@@ -86,6 +86,7 @@ type AssetRecord = {
   assetClass: string | null;
   description: string | null;
   serialNumber: string | null;
+  connections?: number | null;
   quantity?: number | null;
   modules: AssetModule[];
   futureStartDate?: string | null;
@@ -297,7 +298,7 @@ function getSmartConnectConnectionsFromAsset(asset: AssetRecord) {
   return (
     getSmartConnectConnectionsFromText(asset.name) ??
     getSmartConnectConnectionsFromText(asset.assetClass) ??
-    getSmartConnectConnectionsFromText(asset.description)
+    asset.connections ?? getSmartConnectConnectionsFromText(asset.description)
   );
 }
 
@@ -676,8 +677,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
   const [selectedRelation, setSelectedRelation] = useState<RelationOption | null>(null);
   const [selectedAdministration, setSelectedAdministration] = useState("");
   const relationRequestRef = useRef(0);
-  const [preview, setPreview] = useState<MobileAsset[] | null>(null);
-  const [assetsVerified, setAssetsVerified] = useState(false);
+  const [usingLocalAssets, setUsingLocalAssets] = useState(false);
+  const [assetsReady, setAssetsReady] = useState(false);
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [searchStatus, setSearchStatus] = useState("");
   const [assetStatus, setAssetStatus] = useState("");
@@ -722,7 +723,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       signal: controller.signal,
     }).then((response) => response.json()).catch(() => undefined);
 
-    return () => controller.abort();
+    const requests = relationRequestRef;
+    return () => { controller.abort(); requests.current++; };
   }, []);
 
   const currentAssets = useMemo(() => assets.filter((asset) => !asset.futureStartDate), [assets]);
@@ -1176,7 +1178,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       return;
     }
 
-    if (needsAdministration || loadingAssets || !assetsVerified) {
+    if (needsAdministration || loadingAssets || !assetsReady) {
       setTransferStatus("Kies eerst een administratie en wacht tot de assets geladen zijn.");
       return;
     }
@@ -1229,11 +1231,30 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       const request = relationRequestRef.current;
       const actual = await fetchQuoteAssets(selectedRelation.id, pinQuote);
       if (request !== relationRequestRef.current) return;
-      if (!sameQuoteAssets(assets, actual)) {
-        setAssetsVerified(false);
-        setTransferStatus("De assets of contractprijzen zijn gewijzigd. Selecteer de relatie opnieuw en controleer de offerte.");
+      if (usingLocalAssets ? !sameLocalAssets(assets, actual) : !sameQuoteAssets(assets, actual)) {
+        if (hasMobilePortal()) {
+          // Rebase the user's choices on the fresh snapshot without discarding
+          // their additions or presenting retired modules as new purchases.
+          const scoped = getAdministrationAssets(actual, selectedAdministration);
+          const visible = getVisibleAssets(scoped.filter(asset => !asset.futureStartDate));
+          const current = applyModuleDependencies(getModuleKeysFromAssets(visible, modules));
+          const scheduled = getScheduledModuleDates(getVisibleFutureAssets(scoped), modules, current);
+          const additions = selectedModuleKeys.filter(key => !currentModuleKeys.includes(key) && !scheduled.has(key));
+          const retained = current.filter(key => !currentModuleKeys.includes(key) || selectedModuleKeys.includes(key));
+          setSelectedModuleKeys(applyModuleDependencies([...new Set([...retained, ...additions])]));
+          const portals = getCustomerPortalKeysFromAssets(visible, pricingConfig.customerPortalOptions);
+          setSelectedCustomerPortalOptionKeys([...new Set([...portals, ...selectedCustomerPortalOptionKeys.filter(key => !currentCustomerPortalKeys.includes(key))])]);
+          setAssets(actual);
+          setAssetStatus(actual.length ? "" : "Geen assets gevonden voor " + selectedRelation.name + ".");
+          setUsingLocalAssets(false);
+          setTransferStatus("De assets zijn gewijzigd. De actuele gegevens zijn geladen. Controleer de offerte en sla opnieuw op.");
+        } else {
+          setAssetsReady(false);
+          setTransferStatus("De assets of contractprijzen zijn gewijzigd. Selecteer de relatie opnieuw en controleer de offerte.");
+        }
         return;
       }
+      const verifiedPrices = getRelationCurrentPrices(actual.filter(asset => !asset.futureStartDate), pricingConfig);
       const finalPackage = targetPackage ?? selectedPackage ?? packages[packages.length - 1];
       const expansionTotals = assetExpansionTotals;
       const quantities = getRequiredModuleQuantities(
@@ -1323,14 +1344,14 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             currentPackageName: selectedPackageName,
             targetPackageName: activeResult.name,
             priceComparison: pinQuote ? undefined : {
-              source: relationCurrentPrices.source,
-              currentMonthly: currentCompleteMonthly,
-              newMonthly: newCompleteMonthly,
-              currentAnnual: currentCompleteAnnual,
-              newAnnual: newCompleteAnnual,
-              currentPackageMonthly: relationCurrentPrices.packageMonthly,
-              currentCustomerPortalMonthly: relationCurrentPrices.customerPortalMonthly,
-              currentSmartConnectMonthly: relationCurrentPrices.smartConnectMonthly,
+              source: verifiedPrices.source,
+              currentMonthly: verifiedPrices.monthly,
+              newMonthly: verifiedPrices.monthly + expansionTotals.monthly,
+              currentAnnual: verifiedPrices.annual,
+              newAnnual: verifiedPrices.annual + expansionTotals.annual,
+              currentPackageMonthly: verifiedPrices.packageMonthly,
+              currentCustomerPortalMonthly: verifiedPrices.customerPortalMonthly,
+              currentSmartConnectMonthly: verifiedPrices.smartConnectMonthly,
             },
             guidanceText: pinQuote ? getWorldlineQuoteGuidance(worldlineQuote, offerGuidance) : offerGuidance.trim() || undefined,
             createdAt: new Date().toISOString(),
@@ -1414,8 +1435,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setTransferStatus("");
     setSearching(true);
     setSelectedRelation(null);
-    setAssetsVerified(false);
-    setPreview(null);
+    setAssetsReady(false);
+    setUsingLocalAssets(false);
     setAssets([]);
     setSelectedAdministration("");
     setExtraAdministrations(0);
@@ -1466,11 +1487,8 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
     setAssetStatus("");
     setTransferStatus("");
     setLoadingAssets(true);
-    if (!pinQuote) void mobileAssets(relation.id).then(rows => {
-      if (request === relationRequestRef.current) setPreview(rows);
-    });
-    setAssetsVerified(false);
-    setPreview(null);
+    setAssetsReady(false);
+    setUsingLocalAssets(false);
     setAssets([]);
     setSelectedAdministration("");
     setExtraAdministrations(0);
@@ -1538,9 +1556,13 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
       });
 
     try {
-      const nextAssets = await fetchQuoteAssets(relation.id, pinQuote);
+      const local = hasMobilePortal();
+      setUsingLocalAssets(local);
+      const nextAssets: AssetRecord[] = local
+        ? await localQuoteAssets(relation.id, () => request === relationRequestRef.current)
+        : await fetchQuoteAssets(relation.id, pinQuote);
       if (request !== relationRequestRef.current) return;
-      setAssetsVerified(true);
+      setAssetsReady(true);
       const nextAdministrationAssets = pinQuote ? nextAssets : getAdministrationAssets(nextAssets, "");
       const nextVisibleAssets = getVisibleAssets(nextAdministrationAssets.filter((asset) => !asset.futureStartDate));
       setAssets(nextAssets);
@@ -1628,7 +1650,7 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <button
               type="button"
               className="primary-button"
-              disabled={Boolean(attachmentDealId) || transferBusy || miscellaneousNeedsChoice || needsAdministration || loadingAssets || !assetsVerified || loadingContactPerson || waitingForTravelPostcode || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
+              disabled={Boolean(attachmentDealId) || transferBusy || miscellaneousNeedsChoice || needsAdministration || loadingAssets || !assetsReady || loadingContactPerson || waitingForTravelPostcode || administrationIncomplete || inspectionIncomplete || (pinQuote && (!selectedRelation || !isWorldlineQuoteValid(worldlineQuote)))}
               onClick={() => void handleSendExpansionsToDeals()}
             >
               <FileText size={16} />
@@ -1828,19 +1850,12 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
           </div>
 
           {loadingAssets ? (
-            <div aria-live="polite">
-              <p className="save-status">{preview ? "Opgeslagen assets · actuele gegevens en prijzen controleren…" : "Assets en prijzen controleren…"}</p>
-              {preview?.length === 0 && <p>Geen opgeslagen assets voor deze relatie.</p>}
-              {preview?.map((row, i) => <div key={i} className={styles.quoteRow}>
-                <span>{row.quantity ?? 1}×</span><strong>{row.name}</strong>
-                {row.futureStartDate && <span>Vanaf {row.futureStartDate}</span>}
-              </div>)}
-            </div>
+            <p role="status" className="save-status">{usingLocalAssets ? "Wachten op de eerste assetsynchronisatie…" : "Assets en prijzen ophalen…"}</p>
           ) : !selectedRelation ? (
             <div className="empty-state">Kies eerst een relatie om assets te bekijken.</div>
           ) : assetStatus ? (
             <div className="empty-state">{assetStatus}
-              {!assetsVerified && <button type="button" className="secondary-button" onClick={() => handleSelectRelation(selectedRelation)}>Opnieuw controleren</button>}
+              {!assetsReady && <button type="button" className="secondary-button" onClick={() => handleSelectRelation(selectedRelation)}>Opnieuw laden</button>}
             </div>
           ) : visibleAssets.length === 0 && futureAdministrationAssets.length === 0 ? (
             <div className="empty-state">Geen relevante assets gevonden voor {selectedRelation.name}.</div>
@@ -2288,7 +2303,9 @@ export default function AssetsDashboardCurrent({ pinQuote = false }: { pinQuote?
             <div>
               <div className="eyebrow">Offerte</div>
               <h2 className="headline">{toggle}</h2>
-              <p className="subtext">{relationCurrentPrices.source === "contracts"
+              <p className="subtext">{usingLocalAssets
+                ? "Schatting op basis van de gesynchroniseerde assets en de standaardprijslijst. Bij opslaan worden de actuele assets en contractprijzen opgehaald."
+                : relationCurrentPrices.source === "contracts"
                 ? "Huidige prijzen uit de actieve contractregels van alle administraties, inclusief prijsafspraken en kortingen. De gekozen uitbreidingen worden één keer toegevoegd."
                 : "Schatting volgens de standaardprijslijst voor alle administraties: contractprijzen ontbreken of zijn onvolledig. De gekozen uitbreidingen worden één keer toegevoegd."}</p>
             </div>

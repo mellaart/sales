@@ -100,8 +100,16 @@ test('screen and saved PDF comparison use the relationship totals and add the ex
   const block = source.slice(source.indexOf('  const currentCompleteMonthly ='), source.indexOf('  const transferHint ='));
   const totals = new Function('relationCurrentPrices', 'assetExpansionTotals', block + '\nreturn {currentCompleteMonthly,newCompleteMonthly,currentCompleteAnnual,newCompleteAnnual};')(current, { monthly: 12, annual: 50 });
   assert.deepEqual(totals, { currentCompleteMonthly: 464, newCompleteMonthly: 476, currentCompleteAnnual: 150, newCompleteAnnual: 200 });
+  const payload = source.split('priceComparison: pinQuote ? undefined : ')[1].split(',\n            guidanceText:')[0];
+  const finalPrices = {...current, monthly:400, annual:100, source:'contracts'};
+  const saved = new Function('verifiedPrices','expansionTotals','return ('+payload+');')(finalPrices,{monthly:12,annual:50});
+  assert.equal(saved.source,'contracts');
+  assert.equal(saved.currentMonthly,400);
+  assert.equal(saved.newMonthly,412);
+  assert.equal(saved.currentAnnual,100);
+  assert.equal(saved.newAnnual,150);
   for (const [field, value] of [['currentPackageMonthly','packageMonthly'], ['currentCustomerPortalMonthly','customerPortalMonthly'], ['currentSmartConnectMonthly','smartConnectMonthly']]) {
-    assert.ok(source.includes(`${field}: relationCurrentPrices.${value}`));
+    assert.equal(saved[field], finalPrices[value]);
     assert.ok(source.includes(`euro.format(relationCurrentPrices.${value})`));
   }
 });

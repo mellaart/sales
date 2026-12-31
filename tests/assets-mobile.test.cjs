@@ -177,4 +177,7 @@ test("asset directory is app-only, independent, read-only and respects revocatio
   assert.equal(assetProvider({name:'Smart Trade Starter'}),'Smart Trade');
   assert.equal(assetProvider({assetClass:'CCV terminal'}),'CCV');
   assert.equal(assetProvider({name:'Overig'}),null);
+  assert.equal(assetProvider({assetClass:'Hosting Business',name:'worldline.example.nl'}),null);
+  assert.equal(assetProvider({assetClass:'SSL certificaat',name:'worldline.example.nl'}),null);
+  assert.equal(assetProvider({assetClass:'Pin terminal',name:'Worldline RX5000'}),'Worldline');
 });

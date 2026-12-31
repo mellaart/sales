@@ -707,6 +707,8 @@ export function assetProvider(asset: { assetClassId?: string | null; assetClass?
   if (id === SERVICE_COST_ASSET_CLASSES.ccv) return "CCV";
   if (id === SERVICE_COST_ASSET_CLASSES.worldline || id === 401) return "Worldline";
   if (smartTradeClasses.has(id)) return "Smart Trade";
+  // Hosting, domain names and certificates can mention a payment provider in a URL.
+  if (/^(?:hosting\b|domeinnaam\b|ssl[ -]?certificaat\b)/i.test(asset.assetClass?.trim() ?? "")) return null;
   for (const label of [asset.assetClass, asset.name]) {
     if (/\bworld[ -]?line\b/i.test(label ?? "")) return "Worldline";
     if (/\bccv\b/i.test(label ?? "")) return "CCV";

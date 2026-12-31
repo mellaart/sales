@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { activeContacts, editableRecord, invalidateDirectory } from "@/lib/relation-directory";
-import { createLiveResource, updateLiveResource } from "@/lib/smart-trade-relations";
+import { createLiveResource, deleteLiveContact, updateLiveResource } from "@/lib/smart-trade-relations";
 
 const general = ["company", "email", "phone", "phoneMobile", "phoneWork", "website"];
 const contact = ["firstName", "lastNamePrefix", "lastName", "position", "email", "phone", "phoneMobile", "phoneWork"];
@@ -11,9 +11,10 @@ const busy = new Set<string>();
 
 export async function editRelation(input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return invalid;
-  const { relationId, contactId = null, changes, version } = input as Record<string, unknown>;
+  const { relationId, contactId = null, changes, version, action } = input as Record<string, unknown>;
   const adding = contactId === "new";
   if (!validId(relationId) || (contactId !== null && !adding && !validId(contactId))) return invalid;
+  if (action !== undefined && (action !== "deleteContact" || !validId(contactId) || changes !== undefined || typeof version !== "string" || !version)) return invalid;
   const keys = contactId ? contact : general;
   const path = "relations/" + relationId + (contactId ? "/contactpersons/" + contactId : "");
   const patch: Record<string, string> = {};
@@ -72,6 +73,19 @@ export async function editRelation(input: unknown) {
     }
     const current = await read(relationId, contactId);
     if (!current) return {status:404,error:"Relatie of contactpersoon niet beschikbaar."};
+    if (action === "deleteContact" && validId(contactId)) {
+      if (current.version !== version) return conflict;
+      const uncertain = {status:409,error:"Verwijderen niet bevestigd. Controleer de contactpersonen bij deze relatie."};
+      try {
+        await deleteLiveContact(relationId, contactId);
+        if ((await activeContacts(relationId)).some(person => String(person.id) === contactId)) return uncertain;
+        return {relationId,contactId,version,fields:{},deleted:true};
+      } catch {
+        return uncertain;
+      } finally {
+        invalidateDirectory();
+      }
+    }
     if (changes === undefined) return current;
     if (current.version !== version) return conflict;
     const merged = { ...current.fields, ...patch };

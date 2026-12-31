@@ -186,6 +186,15 @@ export async function createLiveResource(path: string, payload: SmartTradeRecord
   throw new Error(lastError || "Smart Trade-gegevens toevoegen mislukt.");
 }
 
+export async function deleteLiveContact(relationId: string, contactId: string) {
+  if (![relationId, contactId].every(id => /^[1-9]\d{0,15}$/.test(id))) throw new Error("Ongeldig contact.");
+  const url = getSmartTradePullConfig("live").baseUrl + "/relations/" + relationId + "/contactpersons/" + contactId;
+  const response = await fetchWithSmartTradeTimeout(url, getSmartTradePullHeaders("live"), "live", {
+    method: "DELETE", redirect: "error",
+  });
+  if (!response.ok) throw new Error("Contactpersoon verwijderen mislukt.");
+}
+
 export async function updateLiveResource(path: string, payload: SmartTradeRecord) {
   let lastError = "";
   const urls = /\/(?:addresses|contactpersons)(?:\/|$)/i.test(path)

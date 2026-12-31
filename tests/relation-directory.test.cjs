@@ -273,3 +273,43 @@ test("new mobile contact is appended to the selected relation once, without upda
   assert.deepEqual(posts,["relations/42/contactpersons","relations/42/contactpersons"]);
   assert.deepEqual(people.map(p=>p.firstName),["Pim","An"]);
 });
+
+test("mobile deletion is versioned, scoped to a current contact, confirmed and write only",async()=>{
+  for (const role of ["manager","admin"]) {
+    let permission="write", actualRole=role, blocked=true;
+    const people=[{id:12,firstName:"Jan"},{id:13,firstName:"Jan"}];
+    const dir=directory(url=>url.pathname==="/relations/42"?{data:{id:42,company:"Demo",customFields:{data:[{typeId:26,value:1}]}}}:{data:people});
+    const calls=[];
+    const api=load("lib/smart-trade-relations.ts",{"@/lib/smart-trade-pull-test":{
+      getSmartTradePullConfig:()=>({baseUrl:"https://example.invalid/v3/api"}),getSmartTradePullHeaders:()=>({}),
+      fetchWithSmartTradeTimeout:async(url,headers,env,init)=>{
+        calls.push([url,init]);if(!blocked)people.shift();return new Response(null,{status:204});
+      }
+    }});
+    const edit=load("lib/mobile-relation-edit.ts",{"node:crypto":require("node:crypto"),"@/lib/relation-directory":dir,"@/lib/smart-trade-relations":api});
+    const {POST}=load("app/api/local/relations/route.ts",{
+      "@/lib/local-auth":{getLocalSessionFromRequest:async()=>({user:{user_metadata:{role:actualRole}}})},
+      "@/lib/role-tabs":roles,"@/lib/mobile-relation-edit":edit,
+      "@/lib/role-tab-access-storage":{readLocalRoleTabAccess:async()=>roles.normalizeRoleTabAccess({[actualRole]:{relations:permission}})}
+    });
+    const run=fields=>POST(new Request("https://test.invalid",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({edit:{relationId:"42",contactId:"12",...fields}})}));
+    const request={action:"deleteContact",version:(await (await run({})).json()).data.version};
+    permission="read";assert.equal((await run(request)).status,403);
+    permission="write";actualRole="sales";assert.equal((await run(request)).status,403);actualRole=role;
+    for(const contactId of [null,"new","../12"])assert.equal((await run({...request,contactId})).status,400);
+    assert.equal((await run({...request,changes:{phone:"456"}})).status,400);
+    assert.equal((await run({...request,contactId:"45"})).status,404);
+    assert.equal((await run({...request,contactId:"13"})).status,409);
+    people[0].firstName="Piet";assert.equal((await run(request)).status,409);people[0].firstName="Jan";
+    assert.equal(calls.length,0);
+    assert.equal((await run(request)).status,409);
+    blocked=false;
+    const pair=await Promise.all([run(request),run(request)]);
+    assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
+    assert.equal((await pair.find(r=>r.ok).json()).data.deleted,true);
+    assert.equal((await run(request)).status,404);
+    assert.deepEqual(people,[{id:13,firstName:"Jan"}]);
+    assert.equal(calls.length,2);
+    for(const call of calls)assert.deepEqual(call,["https://example.invalid/v3/api/relations/42/contactpersons/12",{method:"DELETE",redirect:"error"}]);
+  }
+});

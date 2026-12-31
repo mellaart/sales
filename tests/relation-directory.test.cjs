@@ -164,3 +164,18 @@ test("mobile sync includes Smart Trade, Worldline and CCV once, with incremental
   assert.deepEqual(delta.updated.map(r=>r.id),["9"]);
   assert.deepEqual(delta.removed,["10"]);
 });
+
+test("only manager and admin can explicitly select write for app relations", () => {
+  for (const role of roles.USER_ROLES) {
+    const eligible = role === "manager" || role === "admin";
+    assert.equal(roles.allowsWriteOption(role, "relations"), eligible);
+    for (const permission of ["none", "read", "write", true]) {
+      const map = roles.normalizeRoleTabAccess({[role]: {relations:permission,assetDirectory:"write",log:"write"}});
+      const write = eligible && permission === "write";
+      assert.equal(map[role].relations, write ? "write" : permission === "none" ? "none" : "read");
+      assert.equal(roles.canWriteTab(role, "relations", map), write);
+      assert.equal(roles.canWriteTab(role, "assetDirectory", map), false);
+      assert.equal(roles.canWriteTab(role, "log", map), false);
+    }
+  }
+});

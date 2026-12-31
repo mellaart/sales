@@ -111,6 +111,11 @@ const MINIMUM_ROLE_TAB_ACCESS: Partial<Record<UserRole, Partial<Record<AppTabKey
   },
 };
 
+export function allowsWriteOption(role: UserRole, tab: AppTabKey) {
+  if (tab === "relations") return role === "manager" || role === "admin";
+  return tab !== "log" && tab !== "assetDirectory";
+}
+
 function buildRoleAccess(writeTabs: AppTabKey[], readTabs: AppTabKey[] = []): Record<AppTabKey, TabPermission> {
   const writeTabSet = new Set(writeTabs);
   const readTabSet = new Set(readTabs);
@@ -185,7 +190,9 @@ export function normalizeRoleTabAccess(input: unknown): RoleTabAccessMap {
       const rawPermission = rawPermissions[tab.key];
       roleAccess[tab.key] =
         rawPermission === undefined ? ROLE_TAB_ACCESS[role][tab.key] : normalizePermission(rawPermission);
-      if ((tab.key === "log" || tab.key === "relations" || tab.key === "assetDirectory") && roleAccess[tab.key] === "write") roleAccess[tab.key] = "read";
+      // Legacy booleans granted visibility only for the mobile directory.
+      if (roleAccess[tab.key] === "write" && (!allowsWriteOption(role, tab.key) ||
+          (tab.key === "relations" && rawPermission !== "write"))) roleAccess[tab.key] = "read";
       return roleAccess;
     }, {} as Record<AppTabKey, TabPermission>);
     // Only migrate roles that already receive the asset cache. Explicit choices always win.
@@ -221,7 +228,7 @@ export function canWriteTab(
   tabKey: AppTabKey,
   accessMap: RoleTabAccessMap = ROLE_TAB_ACCESS,
 ) {
-  return getTabPermission(role, tabKey, accessMap) === "write";
+  return !!role && allowsWriteOption(role, tabKey) && getTabPermission(role, tabKey, accessMap) === "write";
 }
 
 export function getAccessibleTabs(role: UserRole | null, accessMap: RoleTabAccessMap = ROLE_TAB_ACCESS) {

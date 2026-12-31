@@ -1,6 +1,6 @@
 "use client";
 
-import { APP_TABS, ROLE_LABELS, type AppTabKey, type RoleTabAccessMap, type TabPermission } from "@/lib/role-tabs";
+import { allowsWriteOption, APP_TABS, ROLE_LABELS, type AppTabKey, type RoleTabAccessMap, type TabPermission } from "@/lib/role-tabs";
 import type { UserRole } from "@/lib/supabase";
 
 type RoleTabAccessOverviewProps = {
@@ -75,7 +75,7 @@ export function RoleTabAccessOverview({
                     aria-label={`${role} ${tabLabel} rechten`}
                     onChange={(event) => onChange(role, tab.key, event.target.value as TabPermission)}
                   >
-                    {Object.entries(PERMISSION_LABELS).filter(([value]) => value !== "write" || (tab.key !== "log" && tab.key !== "relations" && tab.key !== "assetDirectory")).map(([value, label]) => (
+                    {Object.entries(PERMISSION_LABELS).filter(([value]) => value !== "write" || allowsWriteOption(role, tab.key)).map(([value, label]) => (
                       <option key={value} value={value}>
                         {label}
                       </option>

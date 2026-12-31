@@ -169,7 +169,7 @@ async function getLiveCollection(path: string) {
   throw new Error(lastError || "Smart Trade-gegevens ophalen mislukt.");
 }
 
-async function createLiveResource(path: string, payload: SmartTradeRecord) {
+export async function createLiveResource(path: string, payload: SmartTradeRecord) {
   let lastError = "";
   const urls = /\/(?:addresses|contactpersons)(?:\/|$)/i.test(path)
     ? liveApiUrls(path).reverse()

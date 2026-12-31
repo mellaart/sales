@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { editableRecord, invalidateDirectory } from "@/lib/relation-directory";
-import { updateLiveResource } from "@/lib/smart-trade-relations";
+import { activeContacts, editableRecord, invalidateDirectory } from "@/lib/relation-directory";
+import { createLiveResource, updateLiveResource } from "@/lib/smart-trade-relations";
 
 const general = ["company", "email", "phone", "phoneMobile", "phoneWork", "website"];
 const contact = ["firstName", "lastNamePrefix", "lastName", "position", "email", "phone", "phoneMobile", "phoneWork"];
@@ -12,7 +12,8 @@ const busy = new Set<string>();
 export async function editRelation(input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return invalid;
   const { relationId, contactId = null, changes, version } = input as Record<string, unknown>;
-  if (!validId(relationId) || (contactId !== null && !validId(contactId))) return invalid;
+  const adding = contactId === "new";
+  if (!validId(relationId) || (contactId !== null && !adding && !validId(contactId))) return invalid;
   const keys = contactId ? contact : general;
   const path = "relations/" + relationId + (contactId ? "/contactpersons/" + contactId : "");
   const patch: Record<string, string> = {};
@@ -35,9 +36,40 @@ export async function editRelation(input: unknown) {
     const token = createHash("sha256").update(JSON.stringify([path, fields])).digest("hex");
     return { relationId: id, contactId: person, version: token, fields };
   }
-  if (busy.has(path)) return conflict;
+  if (busy.has(path)) return adding ? {status:409,error:"Er wordt al een contactpersoon toegevoegd. Controleer de lijst."} : conflict;
   busy.add(path);
   try {
+    if (adding) {
+      if (!await editableRecord(relationId, null)) return {status:404,error:"Relatie niet beschikbaar."};
+      const people = await activeContacts(relationId);
+      const ids = new Set(people.map(person => String(person.id)));
+      const token = createHash("sha256").update(JSON.stringify([path, [...ids].sort()])).digest("hex");
+      const blank = Object.fromEntries(contact.map(key => [key, ""]));
+      if (changes === undefined) return {relationId,contactId,version:token,fields:blank};
+      if (!patch.firstName && !patch.lastName) return {status:400,error:"Vul een voornaam of achternaam in."};
+      const normalized = (value: unknown) => String(value ?? "").trim().replace(/\s+/g," ").toLowerCase();
+      const matches = (person: Record<string, unknown>) =>
+        ["firstName","lastNamePrefix","lastName","email"].every(key => normalized(person[key]) === normalized(patch[key]));
+      if (people.some(matches)) return {status:409,error:"Deze contactpersoon staat al bij deze relatie."};
+      if (token !== version) return conflict;
+      // Creation must never use the intake upsert, which can overwrite a shared email address.
+      const uncertain = {status:409,error:"Toevoegen niet bevestigd. Controleer eerst de contactpersonen bij deze relatie."};
+      try {
+        await createLiveResource("relations/" + relationId + "/contactpersons", {gender:"", ...blank, ...patch});
+        const added = (await activeContacts(relationId)).filter(person =>
+          validId(String(person.id)) && !ids.has(String(person.id)) && matches(person));
+        if (added.length !== 1) return uncertain;
+        const saved = added[0];
+        const fields = Object.fromEntries(contact.map(key => [key, String(saved[key] ?? "").trim()]));
+        const savedId = String(saved.id);
+        const savedPath = "relations/" + relationId + "/contactpersons/" + savedId;
+        return {relationId,contactId:savedId,fields,version:createHash("sha256").update(JSON.stringify([savedPath,fields])).digest("hex")};
+      } catch {
+        return uncertain;
+      } finally {
+        invalidateDirectory();
+      }
+    }
     const current = await read(relationId, contactId);
     if (!current) return {status:404,error:"Relatie of contactpersoon niet beschikbaar."};
     if (changes === undefined) return current;

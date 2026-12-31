@@ -227,3 +227,49 @@ test("mobile edits verify access on every request and only change whitelisted fi
   relation.customFields.data=[];
   assert.equal((await run({})).status,404);
 });
+
+test("new mobile contact is appended to the selected relation once, without updating shared addresses",async()=>{
+  let role="manager",permission="write";
+  const people=[];
+  const posts=[];
+  const dir=directory(url=>{
+    if(url.pathname==="/relations/42")return {data:{id:42,company:"Demo",customFields:{data:[{typeId:26,value:1}]}}};
+    if(url.pathname==="/relations/42/contactpersons")return {data:people};
+    throw Error("unexpected request");
+  });
+  const edit=load("lib/mobile-relation-edit.ts",{
+    "node:crypto":require("node:crypto"),"@/lib/relation-directory":dir,
+    "@/lib/smart-trade-relations":{createLiveResource:async(path,fields)=>{
+      posts.push(path);
+      people.push({...fields,id:posts.length});
+    }}
+  });
+  const {POST}=load("app/api/local/relations/route.ts",{
+    "@/lib/local-auth":{getLocalSessionFromRequest:async()=>({user:{user_metadata:{role}}})},
+    "@/lib/role-tabs":roles,"@/lib/mobile-relation-edit":edit,
+    "@/lib/role-tab-access-storage":{readLocalRoleTabAccess:async()=>roles.normalizeRoleTabAccess({[role]:{relations:permission}})}
+  });
+  const run=async fields=>POST(new Request("https://test.invalid",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({edit:{relationId:"42",contactId:"new",...fields}})}));
+  const blank=(await (await run({})).json()).data;
+  assert.equal(blank.fields.firstName,"");
+  assert.equal(blank.fields.company,undefined);
+  const changes={firstName:"Pim",lastName:"Test",email:"info@example.org",phone:"123"};
+  const request={version:blank.version,changes};
+  for(const invalid of [{phone:"123"},{email:"bad",lastName:"Test"},{...changes,isPrimary:"true"},{company:"Test"}])
+    assert.equal((await run({...request,changes:invalid})).status,400);
+  permission="read";
+  assert.equal((await run(request)).status,403);
+  permission="write";role="consultant";
+  assert.equal((await run(request)).status,403);
+  role="manager";
+  const results=await Promise.all([run(request),run(request)]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await results.find(r=>r.ok).json()).data.contactId,"1");
+  assert.equal((await run(request)).status,409);
+  role="admin";
+  const version=(await (await run({})).json()).data.version;
+  assert.equal((await run({version,changes})).status,409);
+  assert.equal((await run({version,changes:{...changes,firstName:"An"}})).status,200);
+  assert.deepEqual(posts,["relations/42/contactpersons","relations/42/contactpersons"]);
+  assert.deepEqual(people.map(p=>p.firstName),["Pim","An"]);
+});

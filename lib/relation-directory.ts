@@ -247,6 +247,10 @@ export async function editableRecord(id: string, contactId: string | null) {
   return people.find(person => text(person.id) === contactId && !contactPersonIsDeleted(person)) ?? null;
 }
 
+export async function activeContacts(id: string) {
+  return (await relatedRows(id, "contactpersons")).filter(person => !contactPersonIsDeleted(person));
+}
+
 export function invalidateDirectory() {
   snapshot = undefined;
   retryAfter = 0;

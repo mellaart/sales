@@ -1,5 +1,5 @@
 .panel {display:none}
-:global(html[data-app-theme]) .panel {
+:global(html.prices-ready) .panel {
  display:block; border:1px solid #839bb54d; border-radius:16px; padding:16px; margin-block:14px;
 }
 .panel summary {cursor:pointer; font-weight:700; padding-block:8px}

@@ -215,3 +215,16 @@ export function getConfiguredImplementationTasks(
 
   return [...configuredTasks, ...customTasks];
 }
+
+export function installationRows(items: ImplementationItem[], progress: Record<string, boolean>) {
+  return items.flatMap<{item: ImplementationItem, key: string, work?: string, completed: boolean, owner?: ImplementationTaskOwner}>(item => {
+    const children = getImplementationWorkItemStatuses(item, progress);
+    if (children.length) return children.filter(row => row.selected).map(row => ({
+      item, key: row.key, work: row.label, completed: row.completed,
+      owner: row.owner,
+    }));
+    if (item.selectableWorkItems && !isImplementationItemSelected(item, progress)) return [];
+    return [{item, key: item.key, work: undefined, completed: isImplementationItemCompleted(item, progress),
+      owner: undefined}];
+  });
+}

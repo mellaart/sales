@@ -1,0 +1,16 @@
+.panel {display:none}
+:global(html[data-app-theme]) .panel {
+ display:block; border:1px solid #839bb54d; border-radius:16px; padding:16px; margin-block:14px;
+}
+.panel summary {cursor:pointer; font-weight:700; padding-block:8px}
+.panel progress {width:100%; height:9px; accent-color:#20885e}
+.panel button {display:flex; width:100%; align-items:center; gap:12px; min-height:48px;
+ font:inherit; text-align:left; color:inherit; background:none; border:none;
+ border-bottom:1px solid #839bb54d; padding:10px 0; overflow-wrap:anywhere}
+.panel button:enabled {cursor:pointer}
+.panel button:disabled {opacity:.72}
+.panel small {display:block; font-size:.82em; opacity:.8}
+.panel i {flex:none; display:grid; place-items:center; width:24px; height:24px;
+ border:2px solid #7891a9; border-radius:7px; font-style:normal}
+.panel [aria-checked=true] i {background:#16734c; border-color:#16734c; color:white}
+.panel [aria-pressed] {justify-content:space-between; font-size:.92em; font-weight:600}

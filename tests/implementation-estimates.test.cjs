@@ -120,3 +120,14 @@ test('changing quantity immediately recalculates only the selected activity',()=
  assert.equal(withEstimateQuantity(next,{...items[1],days:0.25/6},0).lists.days,0);
  assert.equal(withEstimateQuantity(next,{...items[1],days:null},20).lists.days,next.lists.days);
 });
+
+test('installation checklist counts selected work once and includes standalone modules',()=>{
+  const {installationRows,getImplementationWorkItemProgressKey:keyFor}=load('@/lib/work-activities');
+  const group={key:'group',label:'Installatie',selectableWorkItems:true,workItems:['Start','Test']};
+  const solo={key:'solo',label:'Instructie'};
+  const choices=[group,solo,{key:'other',selectableWorkItems:true}];
+  const rows=installationRows(choices,{[keyFor('group','Test')]:true});
+  assert.deepEqual(rows.map(row=>[row.work,row.completed]),[['Test',true],[undefined,false]]);
+  assert.equal(installationRows(choices,{group:false}).length,3);
+  assert.equal(installationRows([],{}).length,0);
+});

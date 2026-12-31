@@ -1,5 +1,7 @@
 "use client";
 
+import stylesChecklist from "./installation.module.css";
+import { installationRows } from "@/lib/work-activities";
 import ImplementationTicketPanel from "@/components/implementation-ticket-panel";
 import ImplementationBudgetPanel from "@/components/implementation-budget-panel";
 import { selectedEstimateItems } from "@/lib/implementation-estimates";
@@ -788,6 +790,7 @@ export default function ImplementationEditor({ implementationId }: { implementat
   const [dnsOutlookBusy, setDnsOutlookBusy] = useState(false);
   const [customerOutlookBusyKey, setCustomerOutlookBusyKey] = useState<string | null>(null);
   const [dnsCheck, setDnsCheck] = useState<ImplementationDnsCheck | null>(null);
+  const [onlyOpen, setOnlyOpen] = useState(false);
   const [dnsCheckLoading, setDnsCheckLoading] = useState(false);
   const [dnsCheckError, setDnsCheckError] = useState("");
   const [dnsDomainInput, setDnsDomainInput] = useState("");
@@ -1279,6 +1282,12 @@ export default function ImplementationEditor({ implementationId }: { implementat
       ? getImplementationWorkItemProgressKey(item.key, workItem)
       : item.key;
 
+    // Older dossiers can store one selection for a whole group.
+    if (workItem && status) {
+      for (const child of getImplementationWorkItemStatuses(item, implementationItemProgress)) {
+        if (child.selected) implementationItemProgress[child.key] = child.completed;
+      }
+    }
     if (!status) delete implementationItemProgress[progressKey];
     else implementationItemProgress[progressKey] = status === "completed";
 
@@ -2200,6 +2209,8 @@ export default function ImplementationEditor({ implementationId }: { implementat
     || key === "implementationStartContract"
     || key === "goLiveContract"
   );
+  const checklist = installationRows([...configuredImplementationTasks, ...configuredImplementationItems], implementationItemProgress);
+  const doneCount = checklist.filter(row => row.completed).length;
   const completedImplementationTasks = configuredImplementationTasks.filter(
     (item) => isImplementationItemCompleted(item, implementationItemProgress),
   ).length;
@@ -2458,6 +2469,32 @@ export default function ImplementationEditor({ implementationId }: { implementat
             </StatusPill>
           </div>
         </header>
+
+        <details className={stylesChecklist.panel} key={implementation.id}>
+          <summary>Installatiechecklist · {doneCount} van {checklist.length} afgerond</summary>
+          {!implementationItemsLoaded ? <p>Modules laden…</p> : implementationItemsError ? <p role="alert">{implementationItemsError}</p> : null}
+          {checklist.length ? <>
+            <progress aria-label="Voortgang installatie" value={doneCount} max={checklist.length} />
+            <button type="button" aria-pressed={onlyOpen} onClick={() => setOnlyOpen(value => !value)}>
+              {onlyOpen ? "Alle werkzaamheden tonen" : "Alleen openstaande tonen"} <span>{checklist.length - doneCount} open</span>
+            </button>
+            <small role="status">{message}</small>
+            {onlyOpen && doneCount === checklist.length && implementationItemsLoaded && !implementationItemsError && !saving && <p>Alles afgerond.</p>}
+            {checklist.filter(row => !onlyOpen || !row.completed).map(({key, item, work, completed, owner}) => {
+              const approved = Boolean(implementationCustomerWorkApprovals[key]);
+              return <button key={key} type="button" role="checkbox" aria-checked={completed}
+                disabled={!canEdit || saving || approved}
+                onClick={() => item.selectableWorkItems
+                  ? updateImplementationWorkStatus(item, work, completed ? "todo" : "completed")
+                  : updateImplementationItem(item, !completed, work)}>
+                <i aria-hidden="true">{completed ? "✓" : ""}</i>
+                <span>{work && <small>{item.label}{owner && " · " + IMPLEMENTATION_TASK_OWNER_LABELS[owner]}</small>}
+                  {work || item.label}{approved && <small>Klant akkoord</small>}
+                </span>
+              </button>;
+            })}
+          </> : implementationItemsLoaded && !implementationItemsError && <p>Geen werkzaamheden geselecteerd.</p>}
+        </details>
 
         <ImplementationTicketPanel key={implementation.id} implementationId={implementation.id}
           assignedConsultantId={implementation.assigned_consultant_id} canManage={canManageImplementation}

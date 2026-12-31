@@ -17,12 +17,26 @@ test('only purchased ordinary licences count; support, drivers, planning and new
  assert.equal(m.matchCompany([{name:'Licence (gpex) (3)'}],[company]).id,2);
  assert.throws(()=>m.matchCompany([{name:'Licence (gpex-other)'}],[company]));
 });
+test('selected administration must match both customer assets and exactly one company', async () => {
+ const assets=[{name:'Licence (example_wms)'},{name:'Licence (example) (2)'}];
+ const companies=[{id:1,company:'example_wms'},{id:2,company:'example'}];
+ let queued;
+ const m=moduleFor(null);
+ const inputs=input(1);
+ inputs.assetsExpansion.administrationName=' Example ';
+ await m.queueLicenseIncrease({query:async (_,params)=>{queued=JSON.parse(params[1])}},{id:'sale',calculator_inputs:inputs});
+ assert.equal(m.matchCompany(assets,companies,queued.administration).id,2);
+ assert.throws(()=>m.matchCompany(assets,companies));
+ assert.throws(()=>m.matchCompany([assets[0]],companies,queued.administration));
+ assert.throws(()=>m.matchCompany(assets,[companies[0]],queued.administration));
+ assert.throws(()=>m.matchCompany(assets,[...companies,companies[1]],queued.administration));
+});
 test('durable queue, pagination, concurrent delivery, verification, ambiguous failures and safe retries',async()=>{
  const db=new PGlite(); const original=global.fetch; const oldToken=process.env.ADMIN_TOOL_API_TOKEN;
  process.env.ADMIN_TOOL_API_TOKEN='test-secret';
  try {
  await db.exec('create table app_settings(key text primary key,payload jsonb,updated_at timestamptz default now())');
- const m=moduleFor(db);let limit=8,puts=0,mode='ok';
+ const m=moduleFor(db,async()=>[{name:'Licence (other)'},{name:'Licence (gpex)'}]);let limit=8,puts=0,mode='ok';
  global.fetch=async(url,opts)=>{
    assert.equal(opts.headers.Authorization,'Bearer test-secret');assert.equal(opts.redirect,'error');
    if(opts.method==='PUT') {puts++;const target=JSON.parse(opts.body).system_max_users;assert.equal(typeof target,'string');limit=Number(target);if(mode==='timeout')throw Error('uncertain');if(mode==='403')return new Response('',{status:403});return new Response(null,{status:204});}
@@ -31,8 +45,8 @@ test('durable queue, pagination, concurrent delivery, verification, ambiguous fa
    if(!url.includes('?page=2'))return Response.json({data:[{id:1,company:'other',system_max_users:'4'}],links:{next:'https://admin.smarttrade.nu/api/companies?page=2'}});
    return Response.json({data:[{id:2,company:'gpex',system_max_users:String(limit)}],links:{next:null}});
  };
- const enqueue=id=>db.transaction(tx=>m.queueLicenseIncrease(tx,{id,calculator_inputs:input(2)}));
- await assert.rejects(()=>db.transaction(async tx=>{await m.queueLicenseIncrease(tx,{id:'rollback',calculator_inputs:input(2)});throw Error('rollback')}));
+ const enqueue=id=>db.transaction(tx=>m.queueLicenseIncrease(tx,{id,calculator_inputs:{assetsExpansion:{...input(2).assetsExpansion,administrationName:'gpex'}}}));
+ await assert.rejects(()=>db.transaction(async tx=>{await m.queueLicenseIncrease(tx,{id:'rollback',calculator_inputs:{assetsExpansion:{...input(2).assetsExpansion,administrationName:'gpex'}}});throw Error('rollback')}));
  assert.equal(await m.getLicenseSync('rollback'),null);
  await enqueue('a');await enqueue('a');assert.equal((await db.query('select * from app_settings')).rows.length,1);
  await Promise.all([m.syncLicenseIncreases('a'),m.syncLicenseIncreases('a')]);

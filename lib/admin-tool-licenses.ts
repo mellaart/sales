@@ -38,7 +38,9 @@ export async function queueLicenseIncrease(client: Pick<PoolClient, "query">, de
 }) {
   const quantity = purchasedRegularUsers(deal.calculator_inputs);
   if (!quantity) return;
-  const job: LicenseJob = { status: "pending", dealId: deal.id, relationId: getDealRelationId(deal), quantity };
+  const name = record(record(deal.calculator_inputs).assetsExpansion).administrationName;
+  const administration = typeof name === "string" ? name.trim() || undefined : undefined;
+  const job: LicenseJob = { status: "pending", administration, dealId: deal.id, relationId: getDealRelationId(deal), quantity };
   await client.query("insert into public.app_settings (key,payload) values ($1,$2::jsonb) on conflict (key) do nothing",
     [PREFIX + deal.id, JSON.stringify(job)]);
 }
@@ -94,14 +96,18 @@ export async function listCompanies(): Promise<Company[]> {
   return companies;
 }
 
-export function matchCompany(assets: {name: string}[], companies: Company[]) {
+export function matchCompany(assets: {name: string}[], companies: Company[], administration?: string) {
   // Match exact administration suffixes against company names; descriptive parentheses
   // such as '(chauffeursmodule)' never become an administration by themselves.
   const suffixes = new Set(assets.flatMap(asset => {
     const match = asset.name.match(/\(([^()]+)\)(?:\s*\(\d+\))?\s*$/);
     return match ? [match[1].trim().toLowerCase()] : [];
   }));
-  const matches = companies.filter(company => suffixes.has(company.company.trim().toLowerCase()));
+  const selected = administration?.trim().toLowerCase();
+  const matches = companies.filter(company => {
+    const name = company.company.trim().toLowerCase();
+    return suffixes.has(name) && (!selected || name === selected);
+  });
   if (matches.length !== 1) throw new Error("Administratie uit de assets niet eenduidig gevonden in de admintool.");
   return matches[0];
 }
@@ -121,7 +127,7 @@ export async function syncLicenseIncreases(dealId?: string) {
     try {
       if (!row.payload.relationId) throw new Error("Klantrelatie ontbreekt bij deze verkoop.");
       const assets = await getAssetsWithModulesForRelation(row.payload.relationId);
-      const company = matchCompany(assets, await listCompanies());
+      const company = matchCompany(assets, await listCompanies(), row.payload.administration);
       // Persistent company lock survives process failure. Commit the exact target BEFORE
       // sending PUT, so a lost response can never result in a second increment.
       claimed = await withTransaction(async client => {

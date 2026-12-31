@@ -1,6 +1,7 @@
+import { editRelation } from "@/lib/mobile-relation-edit";
 import { getLocalSessionFromRequest } from "@/lib/local-auth";
 import { readLocalRoleTabAccess } from "@/lib/role-tab-access-storage";
-import { canAccessTab, USER_ROLES } from "@/lib/role-tabs";
+import { canAccessTab, canWriteTab, USER_ROLES } from "@/lib/role-tabs";
 import { changes, currentDirectory } from "@/lib/relation-directory";
 
 export const runtime = "nodejs";
@@ -22,6 +23,13 @@ export async function POST(request: Request) {
       return json({ error: "Ongeldige aanvraag." }, 400);
     }
     const body = await request.json().catch(() => null);
+    if (body?.edit !== undefined) {
+      if ((role !== "manager" && role !== "admin") || !canWriteTab(role, "relations", await readLocalRoleTabAccess(true))) {
+        return json({ error: "Geen schrijfrecht voor relaties." }, 403);
+      }
+      const result = await editRelation(body.edit);
+      return "error" in result ? json({ error: result.error }, result.status) : json({ data: result });
+    }
     if (typeof body?.cursor !== "string" || body.cursor.length > 128 ||
         (body.versions !== undefined && (!body.versions || typeof body.versions !== "object" ||
          Array.isArray(body.versions) || Object.entries(body.versions).some(([id, version]) =>

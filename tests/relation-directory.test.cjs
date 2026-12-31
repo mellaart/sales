@@ -179,3 +179,51 @@ test("only manager and admin can explicitly select write for app relations", () 
     }
   }
 });
+
+test("mobile edits verify access on every request and only change whitelisted fields on the right customer",async()=>{
+  let role="manager",permission="write";
+  const relation={id:42,company:"Demo",phone:"123",customFields:{data:[{typeId:25,value:1}]}};
+  const person={id:12,firstName:"Test",lastName:"Naam",email:"test@example.org",private:"secret"};
+  const writes=[];
+  const dir=directory(url=>{
+    if(url.pathname==="/relations/42")return {data:relation};
+    if(url.pathname==="/relations/42/contactpersons")return {data:[person,{id:20,deletedAt:"2026-01-01"}]};
+    throw Error("unexpected request");
+  });
+  const edit=load("lib/mobile-relation-edit.ts",{
+    "node:crypto":require("node:crypto"),"@/lib/relation-directory":dir,
+    "@/lib/smart-trade-relations":{updateLiveResource:async(path,patch)=>{
+      writes.push([path,patch]);Object.assign(path==="relations/42"?relation:person,patch);
+    }}
+  });
+  const {POST}=load("app/api/local/relations/route.ts",{
+    "@/lib/local-auth":{getLocalSessionFromRequest:async()=>({user:{user_metadata:{role}}})},
+    "@/lib/role-tabs":roles,"@/lib/mobile-relation-edit":edit,
+    "@/lib/role-tab-access-storage":{readLocalRoleTabAccess:async()=>roles.normalizeRoleTabAccess({[role]:{relations:permission}})}
+  });
+  const run=async fields=>POST(new Request("https://test.invalid",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({edit:{relationId:"42",...fields}})}));
+  const company=(await (await run({})).json()).data;
+  assert.equal(company.fields.company,"Demo");
+  assert.equal(company.fields.customFields,undefined);
+  const save={version:company.version,changes:{company:"Test BV"}};
+  permission="read";
+  assert.equal((await run(save)).status,403);
+  permission="write";role="consultant";
+  assert.equal((await run(save)).status,403);
+  role="manager";
+  assert.equal((await run({...save,changes:{creditLimit:'10'}})).status,400);
+  assert.equal((await run({...save,changes:{email:"incorrect"}})).status,400);
+  assert.equal((await run({...save,contactId:'../1'})).status,400);
+  assert.equal((await run({...save,contactId:'55',changes:{firstName:'A'}})).status,404);
+  assert.equal((await run({contactId:'20'})).status,404);
+  assert.deepEqual(writes,[]);
+  assert.equal((await run(save)).status,200);
+  assert.equal((await run(save)).status,409);
+  role="admin";
+  const contact=(await (await run({contactId:"12"})).json()).data;
+  assert.equal(contact.fields.private,undefined);
+  assert.equal((await run({contactId:"12",version:contact.version,changes:{position:"Directeur"}})).status,200);
+  assert.deepEqual(writes,[["relations/42",{company:"Test BV"}],["relations/42/contactpersons/12",{position:"Directeur"}]]);
+  relation.customFields.data=[];
+  assert.equal((await run({})).status,404);
+});

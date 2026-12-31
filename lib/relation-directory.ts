@@ -194,13 +194,16 @@ const history = new Map<string, Record<string, string>>();
 let snapshot: { entries: Entries; until: number; cursor: string } | undefined;
 let updating: Promise<void> | undefined;
 let retryAfter = 0;
+let revision = 0;
 
 // Share a source refresh across phones. Polling requests carry no customer data.
 // Publish only complete snapshots, so failed pages cannot turn into deletions.
 export function currentDirectory() {
   if (snapshot && Date.now() < snapshot.until) return snapshot;
   if (Date.now() < retryAfter) throw new Error("Synchronisatie mislukt.");
+  const start = revision;
   updating ??= loadDirectory().then(entries => {
+    if (revision !== start) return;
     const versions = Object.fromEntries(entries.map(entry => [entry.id, entry.version]));
     const cursor = createHash("sha256").update(JSON.stringify(versions)).digest("hex");
     history.set(cursor, versions);
@@ -225,4 +228,28 @@ export function changes(current: NonNullable<typeof snapshot>, cursor: string, f
     return known[entry.id] !== entry.version;
   });
   return { cursor: current.cursor, updated, removed: [...missing] };
+}
+
+// A detail read always uses the source, including the current customer flags.
+// Only allow a contact returned by this relation's own collection.
+export async function editableRecord(id: string, contactId: string | null) {
+  const url = new URL(getSmartTradePullConfig().baseUrl + "/relations/" + id);
+  url.searchParams.set("include", "customFields");
+  const response = await fetchWithSmartTradeTimeout(url.toString(), getSmartTradePullHeaders(), "live", { redirect: "error" });
+  if (!response.ok) throw new Error("Relatie ophalen mislukt.");
+  const json = await response.json();
+  const row = json.data ?? json;
+  if (!record(row) || text(row.id) !== id || contactPersonIsDeleted(row)) return null;
+  const relation = mapRelationRow({ ...row, id, customFields: list(row.customFields ?? []) });
+  if (!relation || !isMobileCustomer(relation)) return null;
+  if (contactId === null) return row;
+  const people = await relatedRows(id, "contactpersons");
+  return people.find(person => text(person.id) === contactId && !contactPersonIsDeleted(person)) ?? null;
+}
+
+export function invalidateDirectory() {
+  snapshot = undefined;
+  retryAfter = 0;
+  // Do not publish a scan started before the write.
+  revision++;
 }

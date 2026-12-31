@@ -694,3 +694,23 @@ export function nextAvailableAssetName(baseName: string, usedNames: Set<string>)
 
   throw new Error(`Er konden geen unieke assetnamen meer worden gemaakt voor ${cleanName}.`);
 }
+
+// Reuse the same class IDs as the order flow, including custom asset names.
+function classIds(value: unknown): number[] {
+  if (typeof value === "number") return [value];
+  return value && typeof value === "object" ? Object.values(value).flatMap(classIds) : [];
+}
+const smartTradeClasses = new Set(classIds(PACKAGE_ASSET_CLASSES));
+
+export function assetProvider(asset: { assetClassId?: string | null; assetClass?: string | null; name?: string }) {
+  const id = Number(asset.assetClassId);
+  if (id === SERVICE_COST_ASSET_CLASSES.ccv) return "CCV";
+  if (id === SERVICE_COST_ASSET_CLASSES.worldline || id === 401) return "Worldline";
+  if (smartTradeClasses.has(id)) return "Smart Trade";
+  for (const label of [asset.assetClass, asset.name]) {
+    if (/\bworld[ -]?line\b/i.test(label ?? "")) return "Worldline";
+    if (/\bccv\b/i.test(label ?? "")) return "CCV";
+    if (/\bsmart[ -]?trade\b/i.test(label ?? "")) return "Smart Trade";
+  }
+  return null;
+}

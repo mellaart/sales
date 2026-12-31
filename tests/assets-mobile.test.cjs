@@ -30,14 +30,15 @@ test("fully paginated mobile projection excludes private data, tracks future and
 });
 test("shared scan, no changes, expired cursors, moved, added and removed assets",async()=>{
   let scans=0;
-  const dir=load("lib/asset-directory.ts",{"node:crypto":crypto,"@/lib/smart-trade-api":{loadAssetPreviews:async()=>{
-    scans++;return [{id:"1",owner:"42"},{id:"2",owner:"7"}];
+  const dir=load("lib/asset-directory.ts",{"@/lib/deal-assets":load("lib/deal-assets.ts"),"node:crypto":crypto,"@/lib/smart-trade-api":{loadAssetPreviews:async()=>{
+    scans++;return [{id:"1",owner:"42",assetClassId:"401"},{id:"2",owner:"7"}];
   }}});
   assert.equal(dir.currentAssets(),null);
   assert.equal(dir.currentAssets(),null);
   await new Promise(setImmediate);
   const snapshot=dir.currentAssets();
   assert.equal(scans,1);
+  assert.deepEqual(dir.currentAssets(true).entries.map(row=>row.provider),["Worldline"]);
   const all=dir.assetChanges(snapshot,"");
   assert.equal(all.updated.length,2);
   assert.deepEqual(dir.assetChanges(snapshot,all.cursor),{cursor:all.cursor,updated:[],removed:[]});
@@ -60,6 +61,8 @@ test("access requires session and both permissions before the scan",async()=>{
   assert.equal(await call(),401);
   session={user:{user_metadata:{role:"sales"}}};
   for(tabs of [["assets"],["relations"],[]]) assert.equal(await call(),403);
+  tabs=["assetDirectory"];
+  assert.equal(await call(),202);
   tabs=["assets","relations"];
   assert.equal(await call({cursor:"x",versions:{bad:"x"}}),400);
   assert.equal(await call(),202);
@@ -160,4 +163,18 @@ test("final check runs once, prevents stale saves and uses current prices", asyn
   assert.equal(calls,2);
   await assert.rejects(run(()=>{throw Error("offline")}),/offline/);
   assert.equal(calls,3);
+});
+test("asset directory is app-only, independent, read-only and respects revocation",()=>{
+  const api=load('lib/role-tabs.ts');
+  for(const [choice,expected] of [[undefined,'read'],['write','read'],['none','none']]){
+    const map=api.normalizeRoleTabAccess({consultant:{relations:'read',assets:'write',assetDirectory:choice}});
+    assert.equal(map.consultant.assetDirectory,expected);
+    assert.ok(!api.getAccessibleTabs('consultant',map).some(t=>t.key==='assetDirectory'));
+  }
+  const {assetProvider}=load('lib/deal-assets.ts');
+  for(const [assetClassId,provider] of [['114','CCV'],['113','Worldline'],['401','Worldline'],['30','Smart Trade']])
+    assert.equal(assetProvider({assetClassId}),provider);
+  assert.equal(assetProvider({name:'Smart Trade Starter'}),'Smart Trade');
+  assert.equal(assetProvider({assetClass:'CCV terminal'}),'CCV');
+  assert.equal(assetProvider({name:'Overig'}),null);
 });

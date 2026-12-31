@@ -13,8 +13,11 @@ export async function POST(request: Request) {
     if (!session) return json({ error: "Log opnieuw in." }, 401);
     const { role, must_set_password } = session.user.user_metadata;
     const access = await readLocalRoleTabAccess(true);
-    if (must_set_password || !role || !USER_ROLES.includes(role) ||
-        !canAccessTab(role, "relations", access) || !canAccessTab(role, "assets", access)) {
+    if (must_set_password || !role || !USER_ROLES.includes(role)) {
+      return json({ error: "Geen toegang tot assets." }, 403);
+    }
+    const quotes = canAccessTab(role, "relations", access) && canAccessTab(role, "assets", access);
+    if (!quotes && !canAccessTab(role, "assetDirectory", access)) {
       return json({ error: "Geen toegang tot assets." }, 403);
     }
 
@@ -29,7 +32,7 @@ export async function POST(request: Request) {
            !/^\d+$/.test(id) || typeof version !== "string" || !/^[a-f0-9]{32}$/.test(version))))) {
       return json({ error: "Ongeldige synchronisatie." }, 400);
     }
-    const current = currentAssets();
+    const current = currentAssets(!quotes);
     if (!current) return json({ data: { pending: true } }, 202);
     return json({ data: assetChanges(current, body.cursor, body.versions) });
   } catch {

@@ -313,3 +313,70 @@ test("mobile deletion is versioned, scoped to a current contact, confirmed and w
     for(const call of calls)assert.deepEqual(call,["https://example.invalid/v3/api/relations/42/contactpersons/12",{method:"DELETE",redirect:"error"}]);
   }
 });
+
+test("address IDs keep matching delivery and postal locations individually editable",async()=>{
+  const base={street:"Park",number:"1",postcode:"1234 AB",city:"Dorp",country:"NL"};
+  const d=directory(()=>({data:[{...customer(8),addresses:[{...base,id:12,isContact:true},{...base,id:13,isDelivery:true}]}],meta:{last_page:1}}));
+  const rows=(await snapshot(d)).entries[0].addresses;
+  assert.deepEqual(rows.map(a=>[a.id,a.isContact,a.isDelivery]),[["12",true,false],["13",false,true]]);
+});
+
+test("address writes on mobile use only live customer addresses and explicit manager/admin write access",async()=>{
+ for(const permitted of ["manager","admin"]){
+  let role=permitted,permission="write",ignore=false;
+  const rows=[],writes=[];
+  const dir=directory(url=>{
+    if(url.pathname==="/relations/42")return {data:{id:42,company:"Demo",customFields:{data:[{typeId:6,value:1}]}}};
+    if(url.pathname==="/relations/42/addresses")return {data:rows};
+    throw Error("wrong collection");
+  });
+  const api={
+    createLiveResource:async(path,payload)=>{writes.push(path);rows.push({id:12,...payload})},
+    updateLiveResource:async(path,payload)=>{writes.push([path,payload]);if(!ignore)Object.assign(rows[0],payload)},
+    deleteRelationItem:async(...args)=>{writes.push(args);if(!ignore)rows.shift()}
+  };
+  const edit=load("lib/mobile-relation-edit.ts",{"node:crypto":require("node:crypto"),"@/lib/relation-directory":dir,"@/lib/smart-trade-relations":api});
+  const {POST}=load("app/api/local/relations/route.ts",{
+    "@/lib/local-auth":{getLocalSessionFromRequest:async()=>({user:{user_metadata:{role}}})},
+    "@/lib/role-tabs":roles,"@/lib/mobile-relation-edit":edit,
+    "@/lib/role-tab-access-storage":{readLocalRoleTabAccess:async()=>roles.normalizeRoleTabAccess({[role]:{relations:permission}})}
+  });
+  const run=fields=>POST(new Request("https://test.invalid",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({edit:{relationId:"42",addressId:"new",...fields}})}));
+  const blank=(await (await run({})).json()).data;
+  assert.equal(blank.fields.country,"NL");
+  const create={version:blank.version,changes:{addressName:"Kantoor",street:"Park",number:"1 B",postcode:"1234 AB",city:"Stad",isDelivery:"true",country:"nl"}};
+  const denied=async req=>{
+    permission="read";assert.equal((await run(req)).status,403);
+    permission="write";role="consultant";assert.equal((await run(req)).status,403);role=permitted;
+  };
+  await denied(create);
+  for(const key of ["isContact","gln","relationId","country","deletedAt"])assert.equal((await run({...create,changes:{...create.changes,[key]:"invalid"}})).status,400);
+  assert.equal((await run({...create,changes:{street:"Test"}})).status,400);
+  assert.equal((await run({...create,contactId:"12"})).status,400);
+  assert.equal((await run({addressId:"../42"})).status,400);
+  assert.equal((await run({action:"deleteAddress",version:blank.version})).status,400);
+  assert.deepEqual(writes,[]);
+  const pair=await Promise.all([run(create),run(create)]);
+  assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
+  const saved=(await pair.find(r=>r.ok).json()).data;
+  assert.equal(saved.addressId,"12");assert.equal(rows[0].isDelivery,true);assert.equal(rows[0].isContact,false);
+  assert.equal((await run(create)).status,409);
+  assert.deepEqual(writes,["relations/42/addresses"]);
+  rows.push({...rows[0],id:13,isDelivery:false,isContact:true});
+  const update={addressId:"12",version:saved.version,changes:{number:"2",isDelivery:"false"}};
+  await denied(update);
+  assert.equal((await run({...update,addressId:"13"})).status,409);
+  assert.equal((await run({...update,addressId:"99"})).status,404);
+  ignore=true;assert.equal((await run(update)).status,409);ignore=false;
+  const changed=(await (await run(update)).json()).data;
+  assert.deepEqual(writes.at(-1),["relations/42/addresses/12",{number:"2",isDelivery:false}]);
+  const del={addressId:"12",action:"deleteAddress",version:changed.version};
+  await denied(del);
+  assert.equal((await run({...del,version:saved.version})).status,409);
+  assert.equal((await run({...del,changes:{}})).status,400);
+  ignore=true;assert.equal((await run(del)).status,409);ignore=false;
+  assert.equal((await (await run(del)).json()).data.deleted,true);
+  assert.deepEqual(writes.at(-1),["42","addresses","12"]);
+  assert.equal((await run(del)).status,404);assert.equal(rows[0].id,13);
+ }
+});

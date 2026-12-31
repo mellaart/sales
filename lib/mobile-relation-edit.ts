@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { activeContacts, editableRecord, invalidateDirectory } from "@/lib/relation-directory";
-import { createLiveResource, deleteLiveContact, updateLiveResource } from "@/lib/smart-trade-relations";
+import { activeAddresses, activeContacts, editableRecord, invalidateDirectory } from "@/lib/relation-directory";
+import { createLiveResource, deleteRelationItem, deleteLiveContact, updateLiveResource } from "@/lib/smart-trade-relations";
 
 const general = ["company", "email", "phone", "phoneMobile", "phoneWork", "website"];
 const contact = ["firstName", "lastNamePrefix", "lastName", "position", "email", "phone", "phoneMobile", "phoneWork"];
@@ -11,9 +11,13 @@ const busy = new Set<string>();
 
 export async function editRelation(input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return invalid;
-  const { relationId, contactId = null, changes, version, action } = input as Record<string, unknown>;
+  const { relationId, addressId, contactId = null, changes, version, action } = input as Record<string, unknown>;
   const adding = contactId === "new";
   if (!validId(relationId) || (contactId !== null && !adding && !validId(contactId))) return invalid;
+  if (addressId !== undefined) {
+    if (contactId !== null || (addressId !== "new" && !validId(addressId))) return invalid;
+    return editAddress(relationId, addressId, version, changes, action);
+  }
   if (action !== undefined && (action !== "deleteContact" || !validId(contactId) || changes !== undefined || typeof version !== "string" || !version)) return invalid;
   const keys = contactId ? contact : general;
   const path = "relations/" + relationId + (contactId ? "/contactpersons/" + contactId : "");
@@ -100,6 +104,83 @@ export async function editRelation(input: unknown) {
       return {status:409,error:"Opslaan niet bevestigd. Controleer de actuele gegevens."};
     }
     return saved;
+  } finally {
+    busy.delete(path);
+  }
+}
+
+type Address = Awaited<ReturnType<typeof activeAddresses>>[number];
+function formAddress(row?: Address): Record<string,string> {
+  return {
+    addressName: row?.name ?? "", street: row?.street ?? "", number: row?.number ?? "",
+    postcode: row?.postcode ?? "", city: row?.city ?? "", district: row?.district ?? "",
+    country: row ? row.country ?? "" : "NL",
+    isContact: String(row?.isContact ?? false), isDelivery: String(row?.isDelivery ?? false),
+  };
+}
+
+async function editAddress(relationId: string, addressId: string, version: unknown, changes: unknown, action: unknown) {
+  const adding = addressId === "new";
+  const deleting = action === "deleteAddress";
+  if (action !== undefined && (!deleting || adding || changes !== undefined)) return invalid;
+  if ((deleting || changes !== undefined) && (typeof version !== "string" || !version)) return invalid;
+  const patch: Record<string,string> = {};
+  const defaults = formAddress();
+  if (changes !== undefined) {
+    if (!changes || typeof changes !== "object" || Array.isArray(changes) || !Object.keys(changes).length) return invalid;
+    for (const [key,value] of Object.entries(changes)) {
+      if (!Object.hasOwn(defaults,key) || typeof value !== "string" || value.length > 255 || /[\r\n<>]/.test(value)) return invalid;
+      if ((key === "isContact" || key === "isDelivery") && !["true","false"].includes(value)) return invalid;
+      patch[key] = key === "country" ? value.trim().toUpperCase() : value.trim();
+    }
+  }
+  const path = "relations/" + relationId + "/addresses";
+  if (busy.has(path)) return conflict;
+  busy.add(path);
+  try {
+    if (!await editableRecord(relationId,null)) return {status:404,error:"Relatie niet beschikbaar."};
+    const rows = await activeAddresses(relationId);
+    const current = rows.find(row=>row.id === addressId);
+    if (!adding && !current) return {status:404,error:"Adres niet beschikbaar bij deze relatie."};
+    const fingerprint = (id:string, data:unknown) => createHash("sha256").update(JSON.stringify([path,id,data])).digest("hex");
+    const fields = formAddress(current);
+    const ids = new Set(rows.map(row=>row.id));
+    const token = fingerprint(addressId,adding ? [...ids].sort() : fields);
+    if (!deleting && changes === undefined) return {relationId,addressId,fields,version:token};
+    if (token !== version) return conflict;
+    const merged = {...fields,...patch};
+    const normalize = (value:string) => value.toLowerCase().replace(/\s+/g,"");
+    const matches = (row:Address) => {
+      const actual = formAddress(row);
+      return Object.keys(merged).every(key=>normalize(actual[key]) === normalize(merged[key]));
+    };
+    if (!deleting) {
+      if (!merged.street || !merged.number || !merged.postcode || !merged.city || !/^[A-Z]{2}$/.test(merged.country))
+        return {status:400,error:"Vul straat, huisnummer, postcode, plaats en een landcode van twee letters in."};
+      if (rows.some(row=>row.id !== addressId && matches(row))) return {status:409,error:"Dit adres staat al bij deze relatie."};
+    }
+    const item = path + "/" + addressId;
+    const uncertain = {status:409,error:"Wijziging niet bevestigd. Controleer de adressen bij deze relatie."};
+    try {
+      if (deleting) {
+        await deleteRelationItem(relationId,"addresses",addressId);
+        if ((await activeAddresses(relationId)).some(row=>row.id === addressId)) return uncertain;
+        return {relationId,addressId,version:token,fields:{},deleted:true};
+      }
+      const payload = Object.fromEntries(Object.entries(adding ? merged : patch).map(([k,v])=>
+        [k,k === "isContact" || k === "isDelivery" ? v === "true" : v]));
+      if (adding) await createLiveResource(path,{gln:"",...payload});
+      else await updateLiveResource(item,payload);
+      const saved = (await activeAddresses(relationId)).filter(row=>validId(row.id) &&
+        (adding ? !ids.has(row.id) : row.id === addressId) && matches(row));
+      if (saved.length !== 1 || !saved[0].id) return uncertain;
+      const result = formAddress(saved[0]);
+      return {relationId,addressId:saved[0].id,fields:result,version:fingerprint(saved[0].id,result)};
+    } catch {
+      return uncertain;
+    } finally {
+      invalidateDirectory();
+    }
   } finally {
     busy.delete(path);
   }

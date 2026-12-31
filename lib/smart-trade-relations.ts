@@ -187,12 +187,16 @@ export async function createLiveResource(path: string, payload: SmartTradeRecord
 }
 
 export async function deleteLiveContact(relationId: string, contactId: string) {
-  if (![relationId, contactId].every(id => /^[1-9]\d{0,15}$/.test(id))) throw new Error("Ongeldig contact.");
-  const url = getSmartTradePullConfig("live").baseUrl + "/relations/" + relationId + "/contactpersons/" + contactId;
+  return deleteRelationItem(relationId, "contactpersons", contactId);
+}
+
+export async function deleteRelationItem(relationId: string, collection: "addresses" | "contactpersons", itemId: string) {
+  if (![relationId, itemId].every(id => /^[1-9]\d{0,15}$/.test(id))) throw new Error("Ongeldig nummer.");
+  const url = getSmartTradePullConfig("live").baseUrl + "/relations/" + relationId + "/" + collection + "/" + itemId;
   const response = await fetchWithSmartTradeTimeout(url, getSmartTradePullHeaders("live"), "live", {
     method: "DELETE", redirect: "error",
   });
-  if (!response.ok) throw new Error("Contactpersoon verwijderen mislukt.");
+  if (!response.ok) throw new Error("Verwijderen mislukt.");
 }
 
 export async function updateLiveResource(path: string, payload: SmartTradeRecord) {

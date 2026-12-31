@@ -74,10 +74,13 @@ function flag(value: unknown) {
   return value === true || value === 1 || value === "1" || value === "true";
 }
 
-function addressFields(row: Row) {
+export function addressFields(row: Row) {
   const number = text(row.number, row.houseNumber);
   const suffix = text(row.numberAddition, row.houseNumberAddition, row.addition);
   return {
+    ...(text(row.id, row.addressId) ? {id: text(row.id, row.addressId)} : {}),
+    ...(text(row.addressName) ? {name: text(row.addressName)} : {}),
+    ...(text(row.district) ? {district: text(row.district)} : {}),
     street: text(row.street),
     number: number && suffix && !number.endsWith(suffix) ? number + suffix : number,
     postcode: text(row.postcode, row.postalCode),
@@ -95,7 +98,7 @@ function directoryAddresses(rows: Row[]) {
     const address = addressFields(row);
     const { street, number, postcode, city, country } = address;
     if (!street && !postcode && !city) continue;
-    const key = JSON.stringify([street, number, postcode?.replace(/\s/g, ""), city, country]).toLowerCase();
+    const key = address.id ?? JSON.stringify([street, number, postcode?.replace(/\s/g, ""), city, country]).toLowerCase();
     const previous = unique.get(key);
     if (previous) {
       previous.isContact ||= address.isContact;
@@ -245,6 +248,10 @@ export async function editableRecord(id: string, contactId: string | null) {
   if (contactId === null) return row;
   const people = await relatedRows(id, "contactpersons");
   return people.find(person => text(person.id) === contactId && !contactPersonIsDeleted(person)) ?? null;
+}
+
+export async function activeAddresses(id: string) {
+  return (await relatedRows(id, "addresses")).filter(row => !contactPersonIsDeleted(row)).map(addressFields);
 }
 
 export async function activeContacts(id: string) {

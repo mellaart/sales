@@ -380,3 +380,50 @@ test("address writes on mobile use only live customer addresses and explicit man
   assert.equal((await run(del)).status,404);assert.equal(rows[0].id,13);
  }
 });
+
+test("linked quotes require both permissions, a current relation and the mobile deal scope",async()=>{
+  let role="consultant",deals="read",relations="read",active=true;
+  const calls=[];
+  const {POST}=load("app/api/local/relations/route.ts",{
+    "@/lib/local-auth":{getLocalSessionFromRequest:async()=>({user:{id:"me",user_metadata:{role}}})},
+    "@/lib/role-tabs":roles,
+    "@/lib/role-tab-access-storage":{readLocalRoleTabAccess:async()=>roles.normalizeRoleTabAccess({[role]:{deals,relations}})},
+    "@/lib/relation-directory":{editableRecord:async id=>active&&id==="42"},
+    "@/lib/local-db":{query:async(sql,values)=>{calls.push({sql,values});return {rows:[{id:"old",archived_at:"2026-01-01"}]}}}
+  });
+  const run=(id="42")=>POST(new Request("https://test.invalid",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({quotesFor:id,role:"consultant",user_id:"other"})}));
+  relations="none";assert.equal((await run()).status,403);relations="read";
+  deals="none";assert.equal((await run()).status,403);deals="read";
+  assert.equal((await run("42 OR true")).status,400);
+  active=false;assert.equal((await run()).status,404);active=true;
+  assert.equal(calls.length,0);
+  assert.deepEqual((await (await run()).json()).data,{relationId:"42",quotes:[{id:"old",archived_at:"2026-01-01"}]});
+  assert.deepEqual(calls[0].values,["42",true,"me"]);
+  assert.match(calls[0].sql,/smart_trade_relation_id is null\s+and .*assetsExpansion,relationId/);
+  assert.doesNotMatch(calls[0].sql,/archived_at is null|limit /i);
+  role="sales";await run();assert.deepEqual(calls[1].values,["42",false,"me"]);
+});
+
+test("linked quote SQL includes historical expansions but an explicit link wins",async()=>{
+  const {PGlite}=require("@electric-sql/pglite");
+  const db=new PGlite();
+  try{
+    await db.exec(`create table deals(id text,user_id uuid,smart_trade_relation_id bigint,calculator_inputs jsonb,
+      customer_name text, contact_name text, customer_email text, quote_title text, package_name text,created_at timestamptz,
+      archived_at timestamptz,monthly_total numeric,implementation_total numeric,approval_requested_at timestamptz,
+      approval_expires_at timestamptz, accepted_at timestamptz,accepted_by_name text,valid_until date)`);
+    const me="00000000-0000-0000-0000-000000000001",other="00000000-0000-0000-0000-000000000002";
+    for(const [id,user,relation,old] of [["a",me,42,99],["b",me,99,42],["c",me,null,"042"],["d",other,null,42],["e",me,null,"not an id"]]){
+      await db.query("insert into deals(id,user_id,smart_trade_relation_id,calculator_inputs,archived_at) values ($1,$2,$3,$4,now())",[id,user,relation,{assetsExpansion:{relationId:old}}]);
+    }
+    let role="sales";
+    const {POST}=load("app/api/local/relations/route.ts",{
+      "@/lib/local-auth":{getLocalSessionFromRequest:async()=>({user:{id:me,user_metadata:{role}}})},
+      "@/lib/role-tabs":roles,"@/lib/local-db":{query:(sql,args)=>db.query(sql,args)},
+      "@/lib/role-tab-access-storage":{readLocalRoleTabAccess:async()=>roles.normalizeRoleTabAccess({[role]:{deals:"read",relations:"read"}})},
+      "@/lib/relation-directory":{editableRecord:async()=>true}
+    });
+    const read=async()=>{const res=await POST(new Request("https://test.invalid",{method:"POST",headers:{"content-type":"application/json"},body:'{"quotesFor":"42"}'}));assert.equal(res.status,200);return (await res.json()).data.quotes.map(q=>q.id)};
+    assert.deepEqual(await read(),["c","a"]);role="consultant";assert.deepEqual(await read(),["d","c","a"]);
+  }finally{await db.close()}
+});
